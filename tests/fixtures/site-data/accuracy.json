@@ -3,8 +3,36 @@
   "window_days": 30,
   "n_runs": 3800,
   "method": "Zpětná (leave-out) hindcast validace.",
-  "leadtime_10min": { "mae_mm_h": 0.42, "hit_rate_pct": 91.3, "n": 95000 },
-  "leadtime_20min": { "mae_mm_h": 0.68, "hit_rate_pct": 85.7, "n": 95000 },
+  "leadtime_10min": {
+    "mae_mm_h": 0.42,
+    "hit_rate_pct": 91.3,
+    "n": 95000,
+    "hits": 300,
+    "misses": 60,
+    "false_alarms": 90,
+    "n_contingency": 95000,
+    "observed_wet": 360,
+    "pod_pct": 83.3,
+    "far_pct": 23.1,
+    "csi_pct": 66.7
+  },
+  "leadtime_20min": {
+    "mae_mm_h": 0.68,
+    "hit_rate_pct": 85.7,
+    "n": 95000,
+    "hits": 250,
+    "misses": 110,
+    "false_alarms": 120,
+    "n_contingency": 95000,
+    "observed_wet": 360,
+    "pod_pct": 69.4,
+    "far_pct": 32.4,
+    "csi_pct": 52.1
+  },
   "threshold_mm_h": 0.1,
-  "sample_location": { "lat": 50.08, "lon": 14.42, "radius_px": 2 }
+  "sample_location": {
+    "lat": 50.08,
+    "lon": 14.42,
+    "radius_px": 2
+  }
 }

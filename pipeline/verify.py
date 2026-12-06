@@ -38,9 +38,24 @@ COTREC_TOL_MIN = 5  # tolerance shody času predikce a pozorování
 
 
 def _metrics_flat(p: np.ndarray, a: np.ndarray) -> dict:
+    """MAE, shoda prší/neprší a kontingenční tabulka.
+
+    Samotná shoda (hit_rate) je za sucha bezcenná: když nikde neprší a
+    nowcast řekne "neprší", je to 100 % zadarmo — web pak hlásil "100 %"
+    po týdnu bez kapky a vypadalo to jako úspěch. Kontingenční tabulka
+    (zásah / minutí / planý poplach / správné sucho) umožní spočítat
+    úspěšnost jen na srážkách (POD, FAR, CSI) a poctivě říct, kdy zatím
+    není co měřit.
+    """
+    pw = p >= RAIN_THRESHOLD_MM_H
+    aw = a >= RAIN_THRESHOLD_MM_H
     mae = float(np.mean(np.abs(p - a)))
-    hit = float(np.mean((p >= RAIN_THRESHOLD_MM_H) == (a >= RAIN_THRESHOLD_MM_H)))
-    return {"mae_mm_h": round(mae, 3), "hit_rate": round(hit, 4), "n": int(p.size)}
+    hit = float(np.mean(pw == aw))
+    return {
+        "mae_mm_h": round(mae, 3), "hit_rate": round(hit, 4), "n": int(p.size),
+        "hits": int(np.sum(pw & aw)), "misses": int(np.sum(~pw & aw)),
+        "false_alarms": int(np.sum(pw & ~aw)),
+    }
 
 
 def _metrics(pred: np.ndarray, actual: np.ndarray, r0, r1, c0, c1) -> dict:
@@ -59,11 +74,28 @@ def _aggregate(history: list, key: str) -> dict:
         return {"mae_mm_h": None, "hit_rate_pct": None, "n": 0}
     mae = sum(v["mae_mm_h"] * v["n"] for v in vals) / n_total
     hit = sum(v["hit_rate"] * v["n"] for v in vals) / n_total
-    return {
+    out = {
         "mae_mm_h": round(mae, 3),
         "hit_rate_pct": round(hit * 100, 1),
         "n": n_total,
     }
+    # Skóre na srážkách jen ze záznamů, které kontingenci mají (starší
+    # historie ji nemá — nesmí se počítat jako "nic nepršelo").
+    cv = [v for v in vals if "hits" in v]
+    if cv:
+        h = sum(v["hits"] for v in cv)
+        m = sum(v["misses"] for v in cv)
+        fa = sum(v["false_alarms"] for v in cv)
+        out.update({
+            "hits": h, "misses": m, "false_alarms": fa,
+            "n_contingency": sum(v["n"] for v in cv),
+            # observed_wet = vzorky, kde radar skutečně naměřil srážky
+            "observed_wet": h + m,
+            "pod_pct": round(100 * h / (h + m), 1) if h + m else None,
+            "far_pct": round(100 * fa / (h + fa), 1) if h + fa else None,
+            "csi_pct": round(100 * h / (h + m + fa), 1) if h + m + fa else None,
+        })
+    return out
 
 
 def score_cotrec(stack, times, row, col, nrows, ncols) -> int:
@@ -241,8 +273,12 @@ def main():
     for day in sorted(by_day)[-7:]:
         agg = _aggregate(by_day[day], "leadtime_1")
         if agg["hit_rate_pct"] is not None:
-            daily.append({"date": day, "hit_rate_pct": agg["hit_rate_pct"],
-                          "mae_mm_h": agg["mae_mm_h"], "n_runs": len(by_day[day])})
+            row = {"date": day, "hit_rate_pct": agg["hit_rate_pct"],
+                   "mae_mm_h": agg["mae_mm_h"], "n_runs": len(by_day[day])}
+            for k in ("csi_pct", "observed_wet", "hits", "misses", "false_alarms"):
+                if k in agg:
+                    row[k] = agg[k]
+            daily.append(row)
 
     out = {
         "generated_at_utc": now_utc.isoformat(),

@@ -2,6 +2,7 @@ import { state, PLAY, AUTO_REFRESH_MS } from "./state.js";
 import { initTheme } from "./theme.js";
 import { showToast, initToastClose } from "./toast.js";
 import { initMap, createBaseTileLayer } from "./map.js";
+import { initDeclutter } from "./declutter.js";
 import {
   preloadFrames, showFrame, stepFrame, togglePlay, setOpacity,
   toggleGlobalMode, toggleSatellite, toggleWindLayer, applyManifestUI,
@@ -17,7 +18,7 @@ import {
   addModelSpread, addEnsembleFan, applyTempCorrection, setDisplayCorrection,
 } from "./forecast.js";
 import {
-  nearestPt, templateVerdict, renderRainBadge, renderRainCountdown,
+  nearestPt, templateVerdict, renderRainCountdown,
   fetchAiVerdict, renderVerdictText, renderAccuracyLine, renderVerifCard,
   initAiAsk, showAiAsk, setPrecipTypeHint,
 } from "./verdict.js";
@@ -169,7 +170,6 @@ async function loadForecast(lat, lon, label) {
       setPrecipTypeHint(fc);
       // ptId null = světový režim — countdown/badge jedou z RainViewer+modelu
       renderRainCountdown(ptId, minutely);
-      renderRainBadge(ptId);
       renderStormImpact(lat, lon);            // zásah bouřkou (dráha buňky)
       renderOutlookWindows(minutely, fc);     // 12h okna beze srážek
       renderAstro(data, fc);            // před aktivitami — nastavuje svit měsíce
@@ -265,7 +265,6 @@ function renderLocationVerdict(fc, lat, lon, label) {
   try {
     const ptId = state.inCZ && state.GRID
       ? nearestPt(state.currentLat ?? lat, state.currentLon ?? lon).id : null;
-    renderRainBadge(ptId);
     renderRainCountdown(ptId);
     chips = templateVerdict(ptId).chips;
   } catch { /* GRID pro toto místo nemusí mít bod */ }
@@ -302,7 +301,6 @@ function showForecast(lat, lon, label) {
   const id = inCZ ? near.id : null;
 
   const { chips } = templateVerdict(id);
-  renderRainBadge(id);
   renderRainCountdown(id);
 
   document.getElementById("place").textContent = label || "Vybrané místo";
@@ -330,7 +328,6 @@ function showForecast(lat, lon, label) {
     prefetchGlobalRadar(lat, lon).then(g => {
       if (g && state.currentLat === lat && state.currentLon === lon) {
         renderRainCountdown(null);
-        renderRainBadge(null);
       }
     });
   } else if (state.globalMode && state._autoGlobal) {
@@ -618,6 +615,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btn-hydro")?.addEventListener("click", toggleHydro);
   initAccumButton();
   initWorldTemps();   // teploty ze stanic — zapnuté nativně, tlačítko je skrývá
+  initDeclutter();    // štítky obou vrstev a špendlík místa se nepřekrývají
   setInterval(() => { refreshAll(); checkRainNotifications(); }, AUTO_REFRESH_MS);
   initWakeRefresh();  // po probuzení karty/appky se data dotáhnou hned
 

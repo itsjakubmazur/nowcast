@@ -207,6 +207,11 @@ function prepareServeDir() {
       date: new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10),
       hit_rate_pct: [95, 88, 91, 72, 93, 86, 90][i],
       mae_mm_h: 0.4, n_runs: 100,
+      // Kontingence: dva dny bez srážek (hits+misses+fa = 0) se musí
+      // ukázat jako "sucho", ne jako 100 % úspěch.
+      hits: [0, 12, 30, 5, 0, 20, 18][i], misses: [0, 3, 6, 9, 0, 4, 2][i],
+      false_alarms: [0, 2, 8, 6, 0, 5, 3][i],
+      csi_pct: [null, 70.6, 68.2, 25, null, 69, 78.3][i],
     }));
     fs.writeFileSync(p, JSON.stringify(j));
   }
@@ -557,7 +562,31 @@ async function main() {
   // ── Přesnost nowcastu ─────────────────────────────────────────────────────
   await page.waitForSelector("#accuracy-line.show", { timeout: 5000 });
   const accText = await page.textContent("#accuracy-line");
-  assertTrue(/\+10′ 91\s?%/.test(accText), `accuracy.json se zobrazil per lead-time (obsah: "${accText.trim()}")`);
+  assertTrue(/\+10′ 67\s?%/.test(accText) && /\+20′ 52\s?%/.test(accText),
+    `přesnost se ukazuje jako úspěšnost na srážkách (CSI) per lead-time (obsah: "${accText.trim()}")`);
+  assertTrue(!/91\s?%/.test(accText),
+    "shoda prší/neprší (za sucha zadarmo) se jako úspěch neukazuje");
+  {
+    const vf = await page.evaluate(() => [...document.querySelectorAll("#verif-panel .vf-pct")].map(e => e.textContent.trim()));
+    assertTrue(vf.filter(t => t === "sucho").length === 2 && !vf.includes("100 %"),
+      `dny bez srážek jsou v kartě "sucho", ne 100 % (${vf.join(", ")})`);
+  }
+  // Za sucha: kontingence bez deštivých vzorků → věta místo čísla.
+  {
+    const dry = await page.evaluate(async () => {
+      const { state } = await import("./js/state.js");
+      const { renderAccuracyLine } = await import("./js/verdict.js");
+      const keep = state.ACCURACY;
+      const l = { mae_mm_h: 0, hit_rate_pct: 100, n: 950, hits: 0, misses: 0, false_alarms: 0, n_contingency: 950, observed_wet: 0 };
+      state.ACCURACY = { ...keep, leadtime_10min: l, leadtime_20min: l, leadtime_30min: l };
+      renderAccuracyLine();
+      const t = document.getElementById("accuracy-line").textContent;
+      state.ACCURACY = keep; renderAccuracyLine();
+      return t;
+    });
+    assertTrue(/nelze poctivě změřit/.test(dry) && !/100\s?%/.test(dry),
+      `za sucha appka přizná, že přesnost není co měřit (${dry.trim().slice(0, 80)}…)`);
+  }
 
   // ── Předpověď: JEDEN panel (týden + rozbalený detail dne) ────────────────
   // Proužek "Dnes" a samostatný meteogram tady stávaly jako dva další panely
@@ -1534,10 +1563,10 @@ async function main() {
       `přepnutí mapy se propsalo (${before} → ${after.body})`);
     assertTrue(after.stored === "satellite", `volba mapy přežije reload (${after.stored})`);
     assertTrue(after.busy, "nad satelitem se zapne vyšší kontrast radaru (basemap-busy)");
-    await page.selectOption("#set-basemap", "voyager");
+    await page.selectOption("#set-basemap", "canvas");
     await page.waitForTimeout(200);
     const back = await page.evaluate(() => document.body.dataset.basemap);
-    assertTrue(back === "voyager", `návrat na barevnou mapu funguje (${back})`);
+    assertTrue(back === "canvas", `návrat na výchozí mapu funguje (${back})`);
     await page.click("#settings-close");
   }
 
@@ -1699,6 +1728,44 @@ async function main() {
     assertTrue(after > 90, `vyhledávací pole má použitelnou šířku (${Math.round(after)} px)`);
     assertTrue(btnText === "↺",
       `tlačítko obnovy zůstalo ikonou, nezměnilo se v text ("${btnText}")`);
+  }
+
+  // ── Redesign Teď (12/2026): pořadí, jedna věc jednou, lišta nic nekryje ──
+  {
+    const r = await pageM.evaluate(() => {
+      const top = id => document.getElementById(id)?.getBoundingClientRect().top ?? null;
+      const alert = document.getElementById("alert-bar");
+      const as = getComputedStyle(alert);
+      // Topbar: clona musí sahat přes dolní hranu lišty (plná až k ní,
+      // přechod až pod ní). Pseudo-element nejde trefit elementFromPoint,
+      // proto se čte jeho spodní přesah.
+      const before = getComputedStyle(document.getElementById("topbar"), "::before");
+      return {
+        heroAbovePrecip: top("hero-panel") != null && top("precip-panel") != null
+          && top("hero-panel") < top("precip-panel"),
+        alertPos: as.position,
+        heroIcon: !!document.getElementById("fc-hero-icon"),
+        rainBadge: !!document.getElementById("rain-badge-wrap"),
+        accInNow: !!document.querySelector("#left-card #accuracy-line, #left-card #verif-panel"),
+        testPushInNow: !!document.querySelector("#left-card #btn-test-push, #left-card #btn-embed"),
+        selectorHidden: getComputedStyle(document.getElementById("layer-selector")).display === "none",
+        tbIsTop: parseFloat(before.bottom) < 0 && /100% - 10px/.test(before.backgroundImage),
+      };
+    });
+    assertTrue(r.heroAbovePrecip, "hlava s teplotou stojí nad kartou srážek");
+    assertTrue(r.alertPos !== "fixed", `výstraha na mobilu neplave přes obsah (position: ${r.alertPos})`);
+    assertTrue(!r.heroIcon && !r.rainBadge, "pod teplotou není velká ikona ani druhý štítek o srážkách");
+    assertTrue(!r.accInNow, "statistika přesnosti není v sekci Teď, ale v Datech");
+    assertTrue(!r.testPushInNow, "zkušební upozornění a Embed nejsou mezi akcemi k místu");
+    assertTrue(r.selectorHidden, "výběr veličiny u stanic je na mobilu schovaný pod tlačítkem Vrstvy");
+    assertTrue(r.tbIsTop, "spodní hrana horní lišty je krytá clonou, obsah pod ní neprosvítá");
+
+    await pageM.click("#btn-layer-sheet");
+    await pageM.waitForTimeout(150);
+    const open = await pageM.evaluate(() =>
+      getComputedStyle(document.getElementById("layer-selector")).display !== "none");
+    assertTrue(open, "tlačítko Vrstvy odkryje výběr veličiny u stanic");
+    await pageM.click("#btn-layer-sheet");
   }
 
   assertTrue(errorsM.length === 0, `žádné JS chyby na mobilní šířce (nalezeno ${errorsM.length})`);

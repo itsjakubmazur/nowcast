@@ -50,8 +50,13 @@ const WC_LABEL = {
 
 export function wcLabel(wc) { return WC_LABEL[wc] ?? ""; }
 
+// `hour` je buď hodina (0–23), nebo rovnou boolean "je noc". Hodina je jen
+// nouzový odhad s pevnými hranicemi 6–21 — v prosinci se ale stmívá před
+// čtvrtou a v hodinovém proužku pak v 17–20 svítilo sluníčko. Kdo zná
+// východ a západ toho dne, předá boolean.
 export function wcIconSvg(wc, hour) {
-  const night = hour != null && (hour < 6 || hour >= 21);
+  const night = typeof hour === "boolean" ? hour
+    : hour != null && (hour < 6 || hour >= 21);
   let name = wc != null ? WC_DAY[wc] : null;
   if (night && wc != null && WC_NIGHT_OVERRIDE[wc]) name = WC_NIGHT_OVERRIDE[wc];
   return wImg(name || "cloudy");

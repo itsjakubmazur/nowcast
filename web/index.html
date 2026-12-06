@@ -32,7 +32,7 @@
     script-src 'self' https://unpkg.com https://cdn.jsdelivr.net;
     style-src 'self' 'unsafe-inline' https://unpkg.com;
     font-src 'self';
-    img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://*.rainviewer.com https://unpkg.com;
+    img-src 'self' data: blob: https://server.arcgisonline.com https://*.rainviewer.com https://unpkg.com;
     connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://air-quality-api.open-meteo.com https://archive-api.open-meteo.com https://ensemble-api.open-meteo.com https://api.rainviewer.com https://*.rainviewer.com https://*.workers.dev https://nominatim.openstreetmap.org wss://*.blitzortung.org;
     manifest-src 'self';
     base-uri 'self';
@@ -164,7 +164,7 @@
   </div>
   <button class="ctrl" id="btn-layer-sheet" data-icon="layers"
           aria-expanded="false" aria-controls="layer-sheet"
-          title="Zdroje vrstev a průhlednost">Zdroje</button>
+          title="Zdroje vrstev, průhlednost, veličina u stanic a legenda">Vrstvy</button>
 </div>
 
 <!-- Panel vrstev — jméno, zdroj, průhlednost. Otevírá ho #btn-layer-sheet. -->
@@ -254,6 +254,34 @@
 
 
 
+  <!-- HLAVA: místo, teplota, jak vypadá venku. Stála pod kartou srážek,
+       takže první, co člověk na telefonu viděl, byl popis počasí v kartě
+       o dešti ("Mlha") a teprve o kus níž znovu totéž u teploty. Teď je
+       hlava nahoře a karta srážek mluví jen o srážkách.
+       Velká ikona počasí je pryč — DESIGN.md ji výslovně zakazuje
+       (anti-reference "obří počasová ikona") a u mlhy navíc ukazovala
+       sluníčko. Popis slovem je přesnější. -->
+  <section id="hero-panel" data-sec="now" aria-labelledby="place">
+    <h2 class="place" id="place">Zvolte místo</h2>
+    <div class="dist" id="dist"></div>
+    <div id="fc-hero" style="display:none" class="fc-hero">
+      <div class="fc-temp-big" id="fc-temp-big">—</div>
+      <div class="fc-hero-right">
+        <div class="fc-desc" id="fc-desc">—</div>
+        <div class="fc-feels" id="fc-feels"></div>
+        <!-- Korekce zobrazené teploty podle měření nejbližší stanice. Nesmí
+             se dít potichu — viz renderBiasNote() ve forecast.js. -->
+        <div class="fc-bias" id="fc-bias" style="display:none"></div>
+      </div>
+    </div>
+    <!-- Příštích 24 h jednou řádkou -->
+    <div id="fc-headline"></div>
+    <!-- včera vs dnes + odchylka od normálu -->
+    <div id="delta-line"></div>
+    <!-- Shoda modelů → jistota výhledu -->
+    <div id="confidence-chip"></div>
+  </section>
+
   <!-- Srážky v čase — JEDEN panel se dvěma měřítky.
        Dřív to byly dvě karty nad sebou: minutový graf 0–120 min a "Kdy
        vyrazit" 0–12 h. Je to ale totéž ve dvou přiblíženích, takže to jen
@@ -316,26 +344,6 @@
   <div id="wu-own-panel"></div>
 
   <div id="forecast-panel" data-sec="now">
-    <div class="place" id="place">Zvolte místo</div>
-    <div class="dist" id="dist"></div>
-    <div id="fc-hero" style="display:none" class="fc-hero">
-      <span class="fc-hero-icon" id="fc-hero-icon"></span>
-      <div class="fc-temp-big" id="fc-temp-big">—</div>
-      <div class="fc-hero-right">
-        <div class="fc-desc" id="fc-desc">—</div>
-        <div class="fc-feels" id="fc-feels"></div>
-        <!-- Korekce zobrazené teploty podle měření nejbližší stanice. Nesmí
-             se dít potichu — viz renderBiasNote() ve forecast.js. -->
-        <div class="fc-bias" id="fc-bias" style="display:none"></div>
-      </div>
-    </div>
-    <!-- Shrnutí dne jednou větou (at a glance) -->
-    <div id="fc-headline"></div>
-    <!-- včera vs dnes + odchylka od normálu -->
-    <div id="delta-line"></div>
-    <div id="rain-badge-wrap"></div>
-    <!-- Shoda modelů → jistota výhledu -->
-    <div id="confidence-chip"></div>
     <div class="verdict-text" id="verdict">
       <span class="hint">Vyhledejte obec, klikněte do mapy nebo použijte polohu.</span>
     </div>
@@ -346,9 +354,7 @@
     </div>
     <div id="ai-answer"></div>
     <div class="updated" id="updated"></div>
-    <div id="accuracy-line" data-sec="data"></div>
-    <!-- Verifikace po dnech — "Trefili jsme se?" -->
-    <div id="verif-panel" data-sec="data"></div>
+
     <div id="fc-now" style="display:none"></div>
     <!-- Kontrola proti nejbližší meteostanici (bias modelu) -->
     <div id="station-check"></div>
@@ -362,18 +368,15 @@
   </div>
 
   <div id="fav-row"></div>
-  <button id="btn-compare" data-icon="compare" title="Porovnat aktuální místo s jinou obcí"><span class="lbl">Porovnat s jiným místem</span></button>
-  <button id="btn-fav" data-icon="star"><span class="lbl">Uložit místo</span></button>
-  <button id="btn-push" data-icon="bell-off"><span class="lbl">Zapnout upozornění</span></button>
-  <!-- Proč upozornění (ne)chodí — bez tohohle nešlo odlišit "funguje jen
-       s otevřenou appkou" od "je opravdu zapnuté na pozadí". -->
-  <div id="push-status" data-sec="data"></div>
-  <!-- Odložený test: okamžitý by nic nedokázal, protože notifikace v otevřené
-       appce jedou přes jiné (in-page) API než push na pozadí. -->
-  <button id="btn-test-push">Zkušební upozornění za minutu</button>
-  <div class="share-row embed-hide">
-    <button id="btn-share-2" data-icon="link"><span class="lbl">Sdílet</span></button>
-    <button id="btn-embed" data-icon="frame"><span class="lbl">Embed</span></button>
+  <!-- Akce k místu: jedna mřížka 2×2 místo šesti tlačítek přes celou šířku
+       pod sebou. Ty zabíraly víc výšky než předpověď samotná. Zkušební
+       upozornění a Embed jsou nástroje pro ladění a vkládání, ne pro
+       "co bude venku" — žijí v sekci Data u stavu upozornění. -->
+  <div class="place-actions">
+    <button id="btn-fav" data-icon="star"><span class="lbl">Uložit místo</span></button>
+    <button id="btn-push" data-icon="bell-off"><span class="lbl">Zapnout upozornění</span></button>
+    <button id="btn-compare" data-icon="compare" title="Porovnat aktuální místo s jinou obcí"><span class="lbl">Porovnat</span></button>
+    <button id="btn-share-2" class="embed-hide" data-icon="link"><span class="lbl">Sdílet</span></button>
   </div>
 </div>
 
@@ -395,6 +398,12 @@
   <div id="more-panels">
     <div class="more-body" id="more-body">
       <!-- Konsenzus modelů vážený naměřenou přesností — jedno číslo místo deseti -->
+      <!-- Účetnictví přesnosti nowcastu. Stálo v Teď hned pod textem
+           předpovědi, kde se 30denní statistika tvářila jako součást
+           odpovědi na "co bude venku". Patří k ostatním číslům o tom,
+           jak se appka trefuje. -->
+      <div id="accuracy-line" data-sec="data"></div>
+      <div id="verif-panel" data-sec="data"></div>
       <div id="blend-card" data-sec="data"></div>
       <!-- 9 modelů + hodnocení přesnosti pro konkrétní místo -->
       <div id="models-panel" data-sec="data"></div>
@@ -462,6 +471,20 @@
       <div id="chmitext-panel" data-sec="week">
         <h2 class="astro-title">Slovy ČHMÚ</h2>
         <div id="chmitext-body"></div>
+      </div>
+      <!-- Upozornění: proč (ne)chodí, zkušební push, vložení na web.
+           Stálo uprostřed Teď mezi akcemi k místu. -->
+      <div id="tools-panel" data-sec="data">
+        <h2 class="astro-title">Upozornění a sdílení</h2>
+        <!-- Proč upozornění (ne)chodí — bez tohohle nešlo odlišit "funguje jen
+             s otevřenou appkou" od "je opravdu zapnuté na pozadí". -->
+        <div id="push-status" data-sec="data"></div>
+        <!-- Odložený test: okamžitý by nic nedokázal, protože notifikace v otevřené
+             appce jedou přes jiné (in-page) API než push na pozadí. -->
+        <button id="btn-test-push">Zkušební upozornění za minutu</button>
+        <div class="share-row embed-hide">
+          <button id="btn-embed" data-icon="frame"><span class="lbl">Vložit na web</span></button>
+        </div>
       </div>
     </div>
   </div>

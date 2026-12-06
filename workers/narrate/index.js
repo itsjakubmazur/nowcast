@@ -39,7 +39,7 @@ STYL:
 const CACHE_TTL_S = 1800;             // edge cache pro /verdict
 // Zvyš při každé změně SYSTEM_PROMPT / buildPrompt / generationConfig —
 // jinak stará (třeba uťatá) odpověď přežije v edge cache i nový deploy.
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const PUSH_SNOOZE_MS = 30 * 60 * 1000;     // 30 min mezi upozorněními na stejné místo
 const WARN_SNOOZE_MS = 60 * 60 * 1000;     // 60 min pro výstrahy
 const RAIN_THRESHOLD_MM_H = 0.1;
@@ -202,8 +202,7 @@ async function handleAsk(url, env) {
     );
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-    return json({ text });
+    return json({ text: completeText(data) });
   } catch (e) {
     return json({ error: `Gemini failed: ${e.message}` }, 502);
   }
@@ -356,7 +355,23 @@ async function callGemini(prompt, apiKey) {
     throw new Error(`HTTP ${r.status}: ${err.slice(0, 200)}`);
   }
   const data = await r.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+  return completeText(data);
+}
+
+// Text z odpovědi Gemini, nebo výjimka, když odpověď není celá.
+// Dřív se bral jen parts[0] a bez kontroly finishReason — Gemini ale text
+// občas rozdělí do více částí, nebo skončí na MAX_TOKENS/SAFETY, a do appky
+// pak doputovala věta useknutá uprostřed slova ("…se teploty u"). Useknutý
+// text se nesmí dostat do edge cache ani na obrazovku: radši chyba, frontend
+// pak ukáže šablonový text a přizná, že model selhal.
+export function completeText(data) {
+  const cand = data?.candidates?.[0];
+  const text = (cand?.content?.parts || []).map(p => p?.text || "").join("").trim();
+  const reason = cand?.finishReason || "";
+  if (!text) throw new Error(`prázdná odpověď (${reason || "bez finishReason"})`);
+  if (reason && reason !== "STOP") throw new Error(`nedokončená odpověď (${reason})`);
+  if (!/[.!?…)"“”]$/.test(text)) throw new Error("odpověď nekončí větou");
+  return text;
 }
 
 // ── Web Push subscribe / unsubscribe ─────────────────────────────────────────

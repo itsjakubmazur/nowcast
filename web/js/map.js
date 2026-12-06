@@ -3,53 +3,61 @@ import { isDarkTheme } from "./theme.js";
 
 // Podkladové mapy.
 //
-// Původní Positron/Dark Matter byly záměrně minimalistické, aby "nerušily"
-// radar — jenže bez sídel, silnic a vodstva se v nich nedalo zorientovat a
-// mapa působila jako prázdná plocha. Výchozí je proto Voyager: má barvy,
-// silnice i popisky, a přitom je pod poloprůhledným radarem pořád čitelný.
-// Stejný host jako dřív (basemaps.cartocdn.com), takže beze změny CSP.
+// Do 12/2026 byl výchozí CARTO Voyager z basemaps.cartocdn.com. CARTO pak
+// začal bez API klíče vracet místo mapy dlaždici s nápisem "API KEY
+// REQUIRED" (HTTP 200, takže se to nedalo poznat podle chyby). Proto je
+// celý podklad na ArcGIS Online od Esri, které klíč nevyžaduje.
 //
-// K tomu terén a satelit z ArcGIS Online — na orientaci v kopcích a na
-// "kde to vlastně jsem" je to nesrovnatelně lepší než jakákoli plochá mapa.
-const CARTO = "https://{s}.basemaps.cartocdn.com";
+// Výchozí je "Klidná" (Esri Canvas): šedý podklad bez rušivých barev,
+// takže radarová škála je na něm jediná barevná věc. Popisky obcí jsou
+// samostatná průhledná vrstva v panu nad radarem — u počasí je podstatné
+// vědět, nad kterým městem déšť je, a popisky pod radarem by zmizely.
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
-const ATTR_CARTO = "© <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> © <a href='https://carto.com/attributions'>CARTO</a>";
-const ATTR_ESRI = "© <a href='https://www.esri.com/'>Esri</a>, USGS, NOAA";
+const ATTR_ESRI = "© <a href='https://www.esri.com/'>Esri</a>, HERE, Garmin, © OpenStreetMap";
+const tile = path => `${ESRI}/${path}/MapServer/tile/{z}/{y}/{x}`;
 
 export const BASEMAPS = {
-  // klíč: { název, světlá/tmavá varianta URL, atribuce, maxZoom, subdomény }
-  voyager: {
+  // klíč: { název, světlá/tmavá varianta podkladu, volitelné popisky nad radarem }
+  canvas: {
+    label: "Klidná (doporučená)",
+    light: tile("Canvas/World_Light_Gray_Base"),
+    dark: tile("Canvas/World_Dark_Gray_Base"),
+    labelsLight: tile("Canvas/World_Light_Gray_Reference"),
+    labelsDark: tile("Canvas/World_Dark_Gray_Reference"),
+    attribution: ATTR_ESRI, maxZoom: 16,
+  },
+  streets: {
     label: "Barevná",
-    light: `${CARTO}/rastertiles/voyager/{z}/{x}/{y}{r}.png`,
-    dark: `${CARTO}/rastertiles/voyager_labels_under/{z}/{x}/{y}{r}.png`,
-    attribution: ATTR_CARTO, subdomains: "abcd", maxZoom: 19,
+    light: tile("World_Street_Map"),
+    dark: tile("World_Street_Map"),
+    attribution: ATTR_ESRI, maxZoom: 19,
   },
   terrain: {
     label: "Terén",
-    light: `${ESRI}/World_Topo_Map/MapServer/tile/{z}/{y}/{x}`,
-    dark: `${ESRI}/World_Topo_Map/MapServer/tile/{z}/{y}/{x}`,
+    light: tile("World_Topo_Map"),
+    dark: tile("World_Topo_Map"),
     attribution: ATTR_ESRI, maxZoom: 19,
   },
   satellite: {
     label: "Satelit",
-    light: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
-    dark: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+    light: tile("World_Imagery"),
+    dark: tile("World_Imagery"),
+    labelsLight: tile("Reference/World_Boundaries_and_Places"),
+    labelsDark: tile("Reference/World_Boundaries_and_Places"),
     attribution: ATTR_ESRI, maxZoom: 19,
-  },
-  minimal: {
-    label: "Minimální",
-    light: `${CARTO}/light_all/{z}/{x}/{y}{r}.png`,
-    dark: `${CARTO}/dark_all/{z}/{x}/{y}{r}.png`,
-    attribution: ATTR_CARTO, subdomains: "abcd", maxZoom: 19,
   },
 };
 
+// Staré klíče z localStorage (CARTO éra) → nejbližší nová varianta.
+const LEGACY = { voyager: "streets", minimal: "canvas" };
+
 const BASEMAP_KEY = "nowcast_basemap";
-export const DEFAULT_BASEMAP = "voyager";
+export const DEFAULT_BASEMAP = "canvas";
 
 export function getBasemap() {
   try {
-    const v = localStorage.getItem(BASEMAP_KEY);
+    let v = localStorage.getItem(BASEMAP_KEY);
+    if (LEGACY[v]) v = LEGACY[v];
     return BASEMAPS[v] ? v : DEFAULT_BASEMAP;
   } catch { return DEFAULT_BASEMAP; }
 }
@@ -65,6 +73,11 @@ function baseTileUrl() {
   return isDarkTheme() ? b.dark : b.light;
 }
 
+function labelTileUrl() {
+  const b = BASEMAPS[getBasemap()] || BASEMAPS[DEFAULT_BASEMAP];
+  return (isDarkTheme() ? b.labelsDark : b.labelsLight) || null;
+}
+
 // Satelit a terén jsou samy o sobě tmavé/pestré — radar přes ně potřebuje
 // vyšší kontrast, jinak splyne. Vrací třídu na <body>, CSS si zbytek dořeší.
 function basemapBodyClass() {
@@ -73,6 +86,25 @@ function basemapBodyClass() {
 }
 
 let _layer = null;
+let _labels = null;
+
+// Popisky obcí nad radarem. Vlastní pane se z-indexem nad overlayi (400)
+// a pod markery (600), bez pointer-events, aby neblokovaly klik do mapy.
+function syncLabels(map) {
+  if (!map) return;
+  const url = labelTileUrl();
+  if (!map.getPane("labels")) {
+    const pane = map.createPane("labels");
+    pane.style.zIndex = 450;
+    pane.style.pointerEvents = "none";
+  }
+  if (!url) {
+    if (_labels) { map.removeLayer(_labels); _labels = null; }
+    return;
+  }
+  if (_labels) { _labels.setUrl(url); return; }
+  _labels = L.tileLayer(url, { pane: "labels", maxZoom: 19, attribution: "" }).addTo(map);
+}
 
 function applyBasemap() {
   const key = getBasemap();
@@ -83,6 +115,7 @@ function applyBasemap() {
   document.body.dataset.basemap = key;
   if (!_layer) return;
   _layer.setUrl(baseTileUrl());
+  syncLabels(_layer._map);
   // Atribuce se musí přepsat taky — jinak by u Esri dlaždic svítilo CARTO.
   try {
     const ctrl = _layer._map?.attributionControl;
@@ -104,7 +137,12 @@ export function createBaseTileLayer() {
   _layer = layer;
   document.body.classList.toggle("basemap-busy", !!basemapBodyClass());
   document.body.dataset.basemap = getBasemap();
-  window.addEventListener("nowcast:theme-changed", () => layer.setUrl(baseTileUrl()));
+  // Popisky se přidají, až bude vrstva v mapě (createBaseTileLayer().addTo(map)).
+  layer.on("add", () => syncLabels(layer._map));
+  window.addEventListener("nowcast:theme-changed", () => {
+    layer.setUrl(baseTileUrl());
+    syncLabels(layer._map);
+  });
   return layer;
 }
 

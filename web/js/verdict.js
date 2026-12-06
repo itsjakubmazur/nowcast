@@ -1,7 +1,6 @@
 import { state, WORKER_BASE, RADAR_STALE_MIN } from "./state.js";
-import { wImg, wcLabel } from "./icons.js";
+import { wImg } from "./icons.js";
 import { haversine, localHM, esc, num } from "./utils.js";
-import { uiIcon } from "./uiicons.js";
 import { assessRainGlobal } from "./globalrain.js";
 
 // ── Geo lookup v GRID ─────────────────────────────────────────────────────────
@@ -327,36 +326,6 @@ export function templateVerdict(ptId) {
   return { text: sentences.join(" "), chips };
 }
 
-// ── Rain status badge ─────────────────────────────────────────────────────────
-export function renderRainBadge(ptId) {
-  const wrap = document.getElementById("rain-badge-wrap");
-  if (!wrap) return;
-  const as = assessRain(ptId);
-  const warns = warningsForPt(ptId);
-  const hasThunder = warns.some(w => /bouř|thunder/i.test(w.event));
-  let cls = "green", msg = "Bez srážek v nejbližší době";
-  if (hasThunder) {
-    cls = "red"; msg = "Výstraha: " + warns.find(w => /bouř/i.test(w.event))?.event;
-  } else if (as && (as.status === "raining" || as.status === "soon")) {
-    const when = localHM(new Date(as.startMs).toISOString());
-    const peak = as.peak ?? 0;
-    const descr = precipDescr(as.peak);
-    if (as.status === "raining") {
-      // mrholení není poplach — žlutá místo červené
-      cls = peak < 0.5 ? "yellow" : "red";
-      msg = `${descr.now}${as.nearKm > 5 ? ` (~${as.nearKm} km)` : ""}`;
-    }
-    else if (peak >= 7.5) { cls = "red"; msg = `${descr.fut} od ${when}`; }
-    else if (peak >= 2.5) { cls = "orange"; msg = `${descr.fut} od ${when}`; }
-    else { cls = "yellow"; msg = `${descr.fut} od ${when}`; }
-  } else if (as?.status === "possible") {
-    cls = "yellow"; msg = `Srážky možné od ~${localHM(new Date(as.startMs).toISOString())}`;
-  } else if (warns.length) {
-    cls = "yellow"; msg = warns[0].event;
-  }
-  wrap.innerHTML = `<div class="rain-badge ${cls}"><span class="rb-dot"></span>${esc(msg)}</div>`;
-}
-
 // ── Hero countdown "Déšť za X min" ────────────────────────────────────────────
 let _countdownTimer = null;
 let _countdownTarget = null; // { startMs, endMs, peak } nebo null
@@ -461,17 +430,20 @@ export function renderRainCountdown(ptId, minutely) {
   // ── Beze srážek: panel řekne to nejdůležitější o počasí, co skutečně je ──
   const nwp = ptId != null && state.GRID?.pts?.[ptId]
     ? nearestNwp(state.GRID.pts[ptId][0], state.GRID.pts[ptId][1]) : null;
-  const drySub = (nwp && nwp[2]
-    ? `Model naznačuje déšť později, přibližně od ${localHM(nwp[2])}.`
+  // Stáří radaru se připíše k JEHO času, ne jako druhá zmínka na konci
+  // ("Radar 14:20 i model… · radar 14:20 (24 min starý!)").
+  const stale = as && as.radarAgeMin != null && as.radarAgeMin >= RADAR_STALE_MIN;
+  const drySub = nwp && nwp[2]
+    ? `Model naznačuje déšť později, přibližně od ${localHM(nwp[2])}.${staleNote}`
     : radarHM
-      ? `Radar ${radarHM} i model se shodují: beze srážek.`
-      : `Podle modelu se srážky neočekávají.`) + staleNote;
+      ? `Radar ${radarHM}${stale ? ` (${as.radarAgeMin} min starý)` : ""} i model se shodují: beze srážek.`
+      : `Podle modelu se srážky neočekávají.`;
 
   const thunderWarn = warningsForPt(ptId).find(w => /bouř/i.test(w.event));
   const x = _fcX;
 
   const setHero = (icon, title, sub) => {
-    document.getElementById("rc-icon").innerHTML = wImg(icon);
+    document.getElementById("rc-icon").innerHTML = icon ? wImg(icon) : "";
     document.getElementById("rc-title").textContent = title;
     document.getElementById("rc-sub").textContent = sub;
   };
@@ -485,16 +457,12 @@ export function renderRainCountdown(ptId, minutely) {
   } else if (x && x.gustMax != null && x.gustMax >= 45) {
     setHero("wind", `Vítr v nárazech až ${Math.round(x.gustMax)} km/h`,
       `Nejsilnější kolem ${x.gustT} · srážky se nečekají.`);
-  } else if (x && (x.wcNow === 45 || x.wcNow === 48)) {
-    setHero("fog-day", "Mlha", `Omezená dohlednost · beze srážek. ${drySub}`);
-  } else if (x && x.tMax6 != null && x.tMax6 >= 30) {
-    setHero("clear-day", `Horko, až ${Math.round(x.tMax6)} °C`, drySub);
-  } else if (x && x.tMin6 != null && x.tMin6 <= -3) {
-    setHero("snow", `Mráz, až ${Math.round(x.tMin6)} °C`, drySub);
   } else {
-    const nowStr = x && x.wcNow != null
-      ? `${wcLabel(x.wcNow)}${x.tNow != null ? `, ${Math.round(x.tNow)} °C` : ""} · ` : "";
-    setHero("clear-day", "Nejbližší 2 h bez srážek", nowStr + drySub);
+    // Mlha, mráz ani horko sem nepatří: je to karta o srážkách a popis
+    // počasí i teplota stojí o řádek výš v hlavě. Dřív tu svítilo "Mlha"
+    // se sluníčkem a hned pod tím u teploty znovu "Mlha" — dvakrát totéž
+    // a ikona, která u mlhy lhala. Za sucha proto žádná ikona počasí.
+    setHero(null, "Nejbližší 2 h beze srážek", drySub);
   }
 }
 
@@ -602,7 +570,10 @@ async function fetchAiVerdictAttempt(lat, lon, label, radar) {
       return null;
     }
     const data = await r.json();
-    return data.text || null;
+    const text = (data.text || "").trim();
+    // Pojistka i na straně klienta: text, který nekončí větou, je useknutý
+    // (starší worker, cache) — radši šablona než věta uťatá v půlce slova.
+    return /[.!?…)"“”]$/.test(text) ? text : null;
   } catch (e) {
     clearTimeout(timer);
     if (e.name !== "AbortError") console.warn("AI verdikt: fetch selhal", e);
@@ -635,7 +606,10 @@ export async function fetchAiVerdict(lat, lon, label) {
 export function renderVerdictText(chips, templateText, aiText) {
   const el = document.getElementById("verdict");
   const body = aiText
-    ? `<div class="verdict-ai-badge">${uiIcon("sparkle")}AI meteorolog</div><div class="verdict-text">${esc(aiText).replace(/\n\n/g, "<br><br>")}</div>`
+    // Bez jiskřičky a verzálek "AI METEOROLOG": tichý popisek, který říká,
+    // kdo text psal. Jiskra je dnes poznávací znamení generického AI vzhledu
+    // a nic nesděluje; podstatné je, že čísla v textu nepochází z modelu.
+    ? `<div class="verdict-ai-badge">Shrnutí slovy · píše jazykový model z čísel výše</div><div class="verdict-text">${esc(aiText).replace(/\n\n/g, "<br><br>")}</div>`
     : `<div class="verdict-text">${templateText}</div>`
       + (aiText === false
         ? `<div class="verdict-fallback">Shrnutí psal jazykový model, teď se nepodařilo — tohle je záložní text ze šablony.</div>`
@@ -722,62 +696,98 @@ export function showAiAsk() {
 }
 
 // ── Přesnost nowcastu (accuracy.json) ────────────────────────────────────────
+//
+// Dřív se ukazovala "shoda prší/neprší" — a ta je za sucha bezcenná: když
+// nikde neprší a nowcast řekne "neprší", je to 100 % zadarmo. Po týdnu bez
+// kapky tak appka hlásila "+10′ 100 % / +20′ 100 % / +30′ 100 %" a obří
+// zelený sloupec, tedy úspěch, který nic neznamenal. To je přesně
+// "předstíraná přesnost", kterou PRODUCT.md zakazuje.
+//
+// Teď je hlavní číslo úspěšnost NA SRÁŽKÁCH (CSI = zásahy / (zásahy +
+// minutí + plané poplachy)), a když za okno skoro nepršelo, appka to řekne
+// slovy místo čísla.
+const MIN_WET = 25;   // pod tolik deštivých vzorků je CSI jen šum
+
+function skillOf(l) {
+  if (!l || l.hits == null) return null;
+  const events = l.hits + l.misses + l.false_alarms;
+  return { ...l, events, enough: (l.observed_wet ?? 0) >= MIN_WET && events > 0 };
+}
+
 export function renderAccuracyLine() {
   const el = document.getElementById("accuracy-line");
   if (!el) return;
   // Statistika přesnosti platí pro český radarový nowcast — mimo ČR ji skryj
   if (!state.inCZ) { el.classList.remove("show"); return; }
   const acc = state.ACCURACY;
-  if (!acc || !acc.leadtime_10min?.mae_mm_h == null || !acc.n_runs) {
-    el.classList.remove("show");
-    return;
-  }
-  const l10 = acc.leadtime_10min;
-  if (l10.mae_mm_h == null) { el.classList.remove("show"); return; }
-  // přesnost podle lead-time: +10/+20/+30 min vedle sebe — poctivě ukazuje,
-  // jak extrapolace s časem degraduje
+  const l10 = acc?.leadtime_10min;
+  if (!acc?.n_runs || !l10 || l10.mae_mm_h == null) { el.classList.remove("show"); return; }
+
   const leads = [["+10", acc.leadtime_10min], ["+20", acc.leadtime_20min], ["+30", acc.leadtime_30min]]
-    .filter(([, l]) => l && l.hit_rate_pct != null);
-  const perLead = leads.length > 1
-    ? ` · shoda ${leads.map(([t, l]) => `<b>${t}′ ${Math.round(l.hit_rate_pct)} %</b>`).join(" / ")}`
-    : ` · shoda příchodu srážek <b>${l10.hit_rate_pct} %</b>`;
-  el.innerHTML = `${uiIcon("chart")}Přesnost nowcastu (${acc.window_days} dní): MAE <b>${num(l10.mae_mm_h, 2)} mm/h</b>${perLead}` +
-    ` <span style="opacity:.7">(n=${l10.n})</span>`;
+    .map(([t, l]) => [t, skillOf(l)]).filter(([, l]) => l);
+  const k10 = skillOf(l10);
+  const dny = acc.window_days;
+  let html;
+  if (k10 && k10.enough) {
+    const csi = leads.filter(([, l]) => l.enough && l.csi_pct != null)
+      .map(([t, l]) => `<b>${t}′ ${Math.round(l.csi_pct)} %</b>`).join(" / ");
+    html = `Úspěšnost nowcastu na srážkách (${dny} dní): ${csi}`
+      + `<span class="acc-sub">zachyceno ${Math.round(k10.pod_pct ?? 0)} % srážek, `
+      + `planých poplachů ${Math.round(k10.far_pct ?? 0)} % · ${k10.observed_wet} deštivých vzorků`
+      + ` · CSI = zásahy ÷ (zásahy + minutí + plané poplachy)</span>`;
+  } else if (k10) {
+    html = `Přesnost nowcastu zatím nelze poctivě změřit: za ${dny} dní radar u měřicího bodu`
+      + ` zachytil srážky jen v ${k10.observed_wet ?? 0} vzorcích z ${k10.n_contingency ?? l10.n}.`
+      + `<span class="acc-sub">Shoda „neprší“ za sucha je zadarmo, proto ji neukazujeme jako úspěch.`
+      + ` Číslo se objeví po prvních deštích.</span>`;
+  } else {
+    // Starší accuracy.json bez kontingence: ukaž MAE, ale ne shodu.
+    html = `Přesnost nowcastu (${dny} dní): průměrná chyba <b>${num(l10.mae_mm_h, 2)} mm/h</b>`
+      + `<span class="acc-sub">Úspěšnost na srážkách se začne počítat s dalšími běhy pipeline.</span>`;
+  }
+  el.innerHTML = `<h2 class="astro-title">Jak se trefujeme</h2><div class="acc-main">${html}</div>`;
   el.classList.add("show");
   el.title = acc.method || "";
 }
 
 // ── "Trefili jsme se?" — verifikace po dnech ─────────────────────────────────
-// Radikální transparentnost: sloupec za každý z posledních 7 dní ukazuje,
-// v kolika % out-of-sample hindcastů (+10 min) nowcast správně řekl
-// prší/neprší. Žádná velká aplikace tohle nepublikuje — my měříme, tak
-// můžeme.
+// Sloupec za každý z posledních 7 dní. Výška = úspěšnost na srážkách (CSI)
+// toho dne. Den bez srážek u měřicího bodu má šedý pruh s "sucho" — není to
+// selhání ani úspěch, jen nebylo co měřit.
 export function renderVerifCard() {
   const el = document.getElementById("verif-panel");
   if (!el) return;
   const daily = state.ACCURACY?.daily;
   if (!state.inCZ || !daily?.length) { el.classList.remove("show"); return; }
+  // Bez kontingence (starý formát) nemá karta co poctivého říct.
+  if (!daily.some(d => d.hits != null)) { el.classList.remove("show"); return; }
 
   const bars = daily.map(d => {
-    const pct = Math.round(d.hit_rate_pct);
     const day = new Date(d.date + "T12:00:00");
     const label = ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"][day.getDay()];
-    const cls = pct >= 90 ? "good" : pct >= 75 ? "mid" : "bad";
-    // Počet běhů a MAE žily jen v `title`, který se na dotyku nezobrazí
-    // a odečítač ho čte nespolehlivě. Stejný text jde i do aria-label.
-    const popis = `${d.date}: shoda ${pct} % (${d.n_runs} běhů, MAE ${num(d.mae_mm_h, 2)} mm/h)`;
+    const events = (d.hits ?? 0) + (d.misses ?? 0) + (d.false_alarms ?? 0);
+    if (d.hits == null || !events) {
+      const popis = `${d.date}: bez srážek u měřicího bodu (${d.n_runs} běhů)`;
+      return `<div class="vf-col" title="${popis}" aria-label="${popis}">
+        <div class="vf-bar-wrap"><div class="vf-bar dry" style="height:8%"></div></div>
+        <div class="vf-pct">sucho</div>
+        <div class="vf-day">${label}</div>
+      </div>`;
+    }
+    const pct = Math.round(d.csi_pct ?? 0);
+    const cls = pct >= 60 ? "good" : pct >= 35 ? "mid" : "bad";
+    const popis = `${d.date}: úspěšnost na srážkách ${pct} % (zásahy ${d.hits}, minutí ${d.misses}, plané poplachy ${d.false_alarms}; ${d.n_runs} běhů)`;
     return `<div class="vf-col" title="${popis}" aria-label="${popis}">
       <div class="vf-bar-wrap"><div class="vf-bar ${cls}" style="height:${Math.max(8, pct)}%"></div></div>
-      <div class="vf-pct">${pct}</div>
+      <div class="vf-pct">${pct} %</div>
       <div class="vf-day">${label}</div>
     </div>`;
   }).join("");
 
-  const last = daily[daily.length - 1];
   el.innerHTML = `
-    <h2 class="vf-title">Trefili jsme se? <span class="vf-sub">shoda prší/neprší v +10 min, po dnech</span></h2>
+    <h2 class="vf-title">Po dnech <span class="vf-sub">úspěšnost na srážkách v +10 min</span></h2>
     <div class="vf-row">${bars}</div>
-    <div class="vf-note">Poctivá out-of-sample verifikace: predikci vždy porovnáme s tím, co radar
-    následně skutečně změřil. Včera: <b>${Math.round(last.hit_rate_pct)} %</b>.</div>`;
+    <div class="vf-note">Out-of-sample: predikci vždy porovnáme s tím, co radar následně
+    skutečně změřil. Dny, kdy u měřicího bodu nepršelo, se nehodnotí.</div>`;
   el.classList.add("show");
 }
