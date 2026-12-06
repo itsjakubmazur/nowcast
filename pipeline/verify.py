@@ -65,6 +65,23 @@ def _metrics(pred: np.ndarray, actual: np.ndarray, r0, r1, c0, c1) -> dict:
     )
 
 
+CZ_STRIDE = 4   # každý 4. pixel (~4 km) — sousední pixely jsou silně svázané
+
+
+def _metrics_domain(pred: np.ndarray, actual: np.ndarray) -> dict:
+    """Totéž co _metrics, ale přes CELOU radarovou doménu (Česko a okolí).
+
+    Bod v Praze 5×5 px uvidí déšť jen pár dní v měsíci, takže úspěšnost na
+    srážkách se z něj dá spočítat až po týdnech — a appka se přitom ptá na
+    nowcast kdekoli v Česku. Doména dá deštivé vzorky, kdykoli někde prší.
+    Pixely mimo dosah radaru (NaN) se vynechávají, nepočítají se jako sucho.
+    """
+    p = pred[::CZ_STRIDE, ::CZ_STRIDE].ravel()
+    a = actual[::CZ_STRIDE, ::CZ_STRIDE].ravel()
+    ok = np.isfinite(p) & np.isfinite(a)
+    return _metrics_flat(p[ok], a[ok])
+
+
 def _aggregate(history: list, key: str) -> dict:
     vals = [e[key] for e in history if key in e]
     if not vals:
@@ -237,6 +254,7 @@ def main():
     }
     for k in range(n_holdout):
         entry[f"leadtime_{k + 1}"] = _metrics(forecast[k], actuals[k], r0, r1, c0, c1)
+        entry[f"cz_leadtime_{k + 1}"] = _metrics_domain(forecast[k], actuals[k])
     m1 = entry["leadtime_1"]
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -284,6 +302,14 @@ def main():
         "generated_at_utc": now_utc.isoformat(),
         "window_days":      WINDOW_DAYS,
         "n_runs":           len(history),
+        # Skutečné pokrytí: okno je 30 dní, ale historie může být kratší
+        # (nová metrika, pauza pipeline). Web nesmí psát "za 30 dní", když
+        # měří od dnešního rána.
+        "first_run_utc":    history[0].get("run_utc") if history else None,
+        "first_cz_run_utc": next((e["run_utc"] for e in history if "cz_leadtime_1" in e), None),
+        "cz_leadtime_10min": _aggregate(history, "cz_leadtime_1"),
+        "cz_leadtime_20min": _aggregate(history, "cz_leadtime_2"),
+        "cz_leadtime_30min": _aggregate(history, "cz_leadtime_3"),
         "daily":            daily,
         "method": ("Zpětná (leave-out) hindcast validace: extrapolace natrénovaná "
                    "bez posledních 2 stažených snímků porovnaná s tím, co radar "

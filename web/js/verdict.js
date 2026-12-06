@@ -714,35 +714,57 @@ function skillOf(l) {
   return { ...l, events, enough: (l.observed_wet ?? 0) >= MIN_WET && events > 0 };
 }
 
+// Za jak dlouho se doopravdy měří. Okno je 30 dní, ale historie může být
+// kratší (nová metrika, pauza pipeline) — "za 30 dní" by pak lhalo.
+function measuredSpan(firstIso, windowDays) {
+  const t = firstIso ? new Date(firstIso) : null;
+  if (!t || isNaN(t)) return `za ${windowDays} dní`;
+  const h = (Date.now() - t) / 3600000;
+  if (h >= windowDays * 24 - 12) return `za ${windowDays} dní`;
+  const hm = t.toLocaleTimeString("cs-CZ", { hour: "numeric", minute: "2-digit" });
+  const dnes = new Date().toDateString() === t.toDateString();
+  if (dnes) return `od dnešních ${hm}`;
+  if (h < 48) return `od včerejších ${hm}`;
+  return `za ${Math.round(h / 24)} dní (od ${t.getDate()}. ${t.getMonth() + 1}.)`;
+}
+
 export function renderAccuracyLine() {
   const el = document.getElementById("accuracy-line");
   if (!el) return;
   // Statistika přesnosti platí pro český radarový nowcast — mimo ČR ji skryj
   if (!state.inCZ) { el.classList.remove("show"); return; }
   const acc = state.ACCURACY;
-  const l10 = acc?.leadtime_10min;
+  // Přednost má měření přes celé Česko (cz_*): bod v Praze vidí déšť jen
+  // pár dní v měsíci, celá radarová doména kdykoli někde prší.
+  const cz = acc?.cz_leadtime_10min?.hits != null;
+  const pre = cz ? "cz_" : "";
+  const l10 = acc?.[pre + "leadtime_10min"];
   if (!acc?.n_runs || !l10 || l10.mae_mm_h == null) { el.classList.remove("show"); return; }
 
-  const leads = [["+10", acc.leadtime_10min], ["+20", acc.leadtime_20min], ["+30", acc.leadtime_30min]]
+  const leads = [["+10", acc[pre + "leadtime_10min"]], ["+20", acc[pre + "leadtime_20min"]],
+    ["+30", acc[pre + "leadtime_30min"]]]
     .map(([t, l]) => [t, skillOf(l)]).filter(([, l]) => l);
   const k10 = skillOf(l10);
-  const dny = acc.window_days;
+  const dny = measuredSpan(cz ? acc.first_cz_run_utc : acc.first_run_utc, acc.window_days);
+  const kde = cz ? "nad Českem" : "v okolí Prahy";
   let html;
   if (k10 && k10.enough) {
     const csi = leads.filter(([, l]) => l.enough && l.csi_pct != null)
       .map(([t, l]) => `<b>${t}′ ${Math.round(l.csi_pct)} %</b>`).join(" / ");
-    html = `Úspěšnost nowcastu na srážkách (${dny} dní): ${csi}`
+    html = `Úspěšnost nowcastu na srážkách ${kde} (${dny}): ${csi}`
       + `<span class="acc-sub">zachyceno ${Math.round(k10.pod_pct ?? 0)} % srážek, `
       + `planých poplachů ${Math.round(k10.far_pct ?? 0)} % · ${k10.observed_wet} deštivých vzorků`
       + ` · CSI = zásahy ÷ (zásahy + minutí + plané poplachy)</span>`;
   } else if (k10) {
-    html = `Přesnost nowcastu zatím nelze poctivě změřit: za ${dny} dní radar u měřicího bodu`
-      + ` zachytil srážky jen v ${k10.observed_wet ?? 0} vzorcích z ${k10.n_contingency ?? l10.n}.`
-      + `<span class="acc-sub">Shoda „neprší“ za sucha je zadarmo, proto ji neukazujeme jako úspěch.`
-      + ` Číslo se objeví po prvních deštích.</span>`;
+    const wet = k10.observed_wet ?? 0;
+    html = `Přesnost zatím nemáme z čeho spočítat: ${dny} radar ${kde} `
+      + (wet ? `zachytil déšť jen v ${wet} z ${k10.n_contingency ?? l10.n} kontrolních bodů.`
+             : `nezachytil žádný déšť.`)
+      + `<span class="acc-sub">Že nowcast správně řekne „neprší“, když nikde neprší, nic nedokazuje,`
+      + ` proto to jako úspěch nepočítáme. Číslo se objeví, až bude pršet.</span>`;
   } else {
     // Starší accuracy.json bez kontingence: ukaž MAE, ale ne shodu.
-    html = `Přesnost nowcastu (${dny} dní): průměrná chyba <b>${num(l10.mae_mm_h, 2)} mm/h</b>`
+    html = `Přesnost nowcastu (${dny}): průměrná chyba <b>${num(l10.mae_mm_h, 2)} mm/h</b>`
       + `<span class="acc-sub">Úspěšnost na srážkách se začne počítat s dalšími běhy pipeline.</span>`;
   }
   el.innerHTML = `<h2 class="astro-title">Jak se trefujeme</h2><div class="acc-main">${html}</div>`;
