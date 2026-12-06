@@ -32,6 +32,15 @@ export function num(v, digits = 1) {
   return Number(v).toFixed(digits).replace(/\.?0+$/, "").replace(".", ",") || "0";
 }
 
+/**
+ * Teplota pro oči: typografické minus (U+2212) místo spojovníku.
+ * "-5–-2 °C" se čte jako rozsah z pomlček; "−5 až −2 °C" je čitelné.
+ * Jen pro zobrazení — do výpočtů a atributů NE (parseFloat minus nezná).
+ */
+export function tminus(v) {
+  return String(v).replace(/^-/, "\u2212");
+}
+
 export function haversine(la1, lo1, la2, lo2) {
   const R = 6371, r = Math.PI / 180;
   const dp = (la2 - la1) * r, dl = (lo2 - lo1) * r;

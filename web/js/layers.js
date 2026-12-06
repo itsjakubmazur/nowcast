@@ -47,6 +47,10 @@ function otevrit(open) {
   if (!sheet || !btn) return;
   sheet.hidden = !open;
   btn.setAttribute("aria-expanded", open ? "true" : "false");
+  // Na mobilu se s panelem odkrývá i výběr veličiny u stanic a legenda
+  // radaru (CSS podle téhle třídy). Jsou to nastavení mapy, ne obsah —
+  // ve výchozím stavu čtyři řádky ovládání odsouvaly předpověď pod ohyb.
+  document.body.classList.toggle("layers-open", open);
   if (open) zrcadliStav();
 }
 

@@ -27,7 +27,7 @@ const SECTIONS = ["now", "today", "week", "data"];
 // prvním řádkem. Po sloučení proužku "Dnes" a meteogramu do detailu dne je
 // tohle jediné, kde hodinová předpověď žije.
 const ANCHORS = {
-  now: ["precip-panel", "forecast-panel", "storm-impact"],
+  now: ["hero-panel", "precip-panel", "forecast-panel", "storm-impact"],
   today: ["fc7-detail", "fc7", "aq-panel"],
   week: ["fc7", "history-panel", "normal-panel"],
   data: ["blend-card", "models-panel", "push-status"],

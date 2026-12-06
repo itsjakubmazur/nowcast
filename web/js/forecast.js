@@ -1,7 +1,7 @@
 import { state } from "./state.js";
 import { wcIconSvg, wcLabel, mostSevere, wImg } from "./icons.js";
 import { chartAnim, reducedMotion } from "./motion.js";
-import { uvClass, esc, num, revealSwap, nowLocStr, locDateStr } from "./utils.js";
+import { uvClass, esc, num, revealSwap, nowLocStr, locDateStr, tminus } from "./utils.js";
 import { isDarkTheme } from "./theme.js";
 import { panelError } from "./emptystate.js";
 import { gc, gcAlpha } from "./palette.js";
@@ -211,10 +211,13 @@ export function renderFcHero(fc) {
   const descEl = document.getElementById("fc-desc");
   const feelsEl = document.getElementById("fc-feels");
 
-  tempEl.textContent = now.temp + "°";
-  tempEl.className = "fc-temp-big" + (now.temp < 5 ? " cold" : "");
-  const hour = parseInt(now.t);
-  if (iconEl) iconEl.innerHTML = now.wc != null ? wcIconSvg(now.wc, hour) : "";
+  // Minus jako samostatný span: typografické minus je v Figtree široké jako
+  // číslice a v 60px sazbě mezi ním a číslem zela mezera ("− 1°").
+  tempEl.innerHTML = now.temp < 0
+    ? `<span class="neg">\u2212</span>${Math.abs(now.temp)}°`
+    : `${now.temp}°`;
+  tempEl.className = "fc-temp-big";
+  if (iconEl) iconEl.innerHTML = now.wc != null ? wcIconSvg(now.wc, parseInt(now.t)) : "";
   descEl.textContent = now.wc != null ? wcLabel(now.wc) : "";
   feelsEl.textContent = now.feels != null && Math.abs(now.feelsRaw - now.tempRaw) >= 2
     ? `Pocitová ${Math.round(now.feelsRaw)}°` : "";
@@ -255,7 +258,9 @@ export function renderDayHeadline(fc) {
   if (temps.length < 4) { el.style.display = "none"; return; }
 
   const lo = Math.round(Math.min(...temps)), hi = Math.round(Math.max(...temps));
-  const parts = [lo === hi ? `${hi} °C` : `${lo}–${hi} °C`];
+  // "Příštích 24 h" výslovně — bez toho rozsah vypadal jako dnešní min/max
+  // a nesouhlasil s řádkem Dnes v týdnu, který počítá kalendářní den.
+  const parts = [lo === hi ? `24 h: ${tminus(hi)} °C` : `24 h: ${tminus(lo)} až ${tminus(hi)} °C`];
 
   const rainIdx = h.findIndex(x => (x.precip || 0) >= 0.2);
   if (rainIdx >= 0) {
@@ -267,7 +272,8 @@ export function renderDayHeadline(fc) {
   } else {
     const win = h.slice(0, 12);
     const cloud = win.reduce((s, x) => s + (x.cloud ?? 50), 0) / win.length;
-    parts.push(cloud < 30 ? "převážně jasno" : cloud < 70 ? "polojasno" : "zataženo, beze srážek");
+    // "beze srážek" už neopakuje: o srážkách mluví karta hned pod hlavou.
+    parts.push(cloud < 30 ? "převážně jasno" : cloud < 70 ? "polojasno" : "zataženo");
   }
 
   const gust = Math.max(...h.slice(0, 12).map(x => x.gust || 0));
@@ -491,8 +497,8 @@ export function toggleDayDetail(dateStr) {
     return `
       <div class="fc7d-hour${jeNoc(h.t) ? " fc7d-night" : ""}">
         <div class="fc7d-ht">${esc(h.t.slice(0, 2))}</div>
-        <div class="fc7d-hi">${wcIconSvg(h.wc, parseInt(h.t, 10))}</div>
-        <div class="fc7d-hv">${h.temp != null ? h.temp + "°" : "—"}</div>
+        <div class="fc7d-hi">${wcIconSvg(h.wc, rise && set_ ? jeNoc(h.t) : parseInt(h.t, 10))}</div>
+        <div class="fc7d-hv">${h.temp != null ? tminus(h.temp) + "°" : "—"}</div>
         <div class="fc7d-hw">${vitr}</div>
         <div class="fc7d-hb"><i style="height:${h.precip > 0
           ? Math.max(10, Math.round(h.precip / maxP * 100)) : 0}%"></i></div>

@@ -607,8 +607,14 @@ export function applyManifestUI() {
       + " · číselný odhad úhrnů je přesnější";
   }
   if (state.GRID?.generated_at_utc) {
-    document.getElementById("updated").textContent =
-      "Prognóza: " + new Date(state.GRID.generated_at_utc).toLocaleString("cs-CZ", { timeZone: "Europe/Prague" });
+    // Den jen když není dnešek — "6. 12. 2026 14:21:35" byly sekundy
+    // a rok, které nikoho nezajímají, a slovo "Prognóza" nic neříkalo.
+    const g = new Date(state.GRID.generated_at_utc);
+    const opt = { timeZone: "Europe/Prague" };
+    const hm = g.toLocaleTimeString("cs-CZ", { ...opt, hour: "2-digit", minute: "2-digit" });
+    const sameDay = g.toLocaleDateString("cs-CZ", opt) === new Date().toLocaleDateString("cs-CZ", opt);
+    document.getElementById("updated").textContent = "Radarový nowcast spočítán "
+      + (sameDay ? `v ${hm}` : `${g.toLocaleDateString("cs-CZ", { ...opt, day: "numeric", month: "numeric" })} v ${hm}`);
   }
   updateRefreshTime(gen);
   renderLegend();

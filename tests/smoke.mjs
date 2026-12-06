@@ -207,6 +207,11 @@ function prepareServeDir() {
       date: new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10),
       hit_rate_pct: [95, 88, 91, 72, 93, 86, 90][i],
       mae_mm_h: 0.4, n_runs: 100,
+      // Kontingence: dva dny bez srážek (hits+misses+fa = 0) se musí
+      // ukázat jako "sucho", ne jako 100 % úspěch.
+      hits: [0, 12, 30, 5, 0, 20, 18][i], misses: [0, 3, 6, 9, 0, 4, 2][i],
+      false_alarms: [0, 2, 8, 6, 0, 5, 3][i],
+      csi_pct: [null, 70.6, 68.2, 25, null, 69, 78.3][i],
     }));
     fs.writeFileSync(p, JSON.stringify(j));
   }
@@ -557,7 +562,31 @@ async function main() {
   // ── Přesnost nowcastu ─────────────────────────────────────────────────────
   await page.waitForSelector("#accuracy-line.show", { timeout: 5000 });
   const accText = await page.textContent("#accuracy-line");
-  assertTrue(/\+10′ 91\s?%/.test(accText), `accuracy.json se zobrazil per lead-time (obsah: "${accText.trim()}")`);
+  assertTrue(/\+10′ 67\s?%/.test(accText) && /\+20′ 52\s?%/.test(accText),
+    `přesnost se ukazuje jako úspěšnost na srážkách (CSI) per lead-time (obsah: "${accText.trim()}")`);
+  assertTrue(!/91\s?%/.test(accText),
+    "shoda prší/neprší (za sucha zadarmo) se jako úspěch neukazuje");
+  {
+    const vf = await page.evaluate(() => [...document.querySelectorAll("#verif-panel .vf-pct")].map(e => e.textContent.trim()));
+    assertTrue(vf.filter(t => t === "sucho").length === 2 && !vf.includes("100 %"),
+      `dny bez srážek jsou v kartě "sucho", ne 100 % (${vf.join(", ")})`);
+  }
+  // Za sucha: kontingence bez deštivých vzorků → věta místo čísla.
+  {
+    const dry = await page.evaluate(async () => {
+      const { state } = await import("./js/state.js");
+      const { renderAccuracyLine } = await import("./js/verdict.js");
+      const keep = state.ACCURACY;
+      const l = { mae_mm_h: 0, hit_rate_pct: 100, n: 950, hits: 0, misses: 0, false_alarms: 0, n_contingency: 950, observed_wet: 0 };
+      state.ACCURACY = { ...keep, leadtime_10min: l, leadtime_20min: l, leadtime_30min: l };
+      renderAccuracyLine();
+      const t = document.getElementById("accuracy-line").textContent;
+      state.ACCURACY = keep; renderAccuracyLine();
+      return t;
+    });
+    assertTrue(/nelze poctivě změřit/.test(dry) && !/100\s?%/.test(dry),
+      `za sucha appka přizná, že přesnost není co měřit (${dry.trim().slice(0, 80)}…)`);
+  }
 
   // ── Předpověď: JEDEN panel (týden + rozbalený detail dne) ────────────────
   // Proužek "Dnes" a samostatný meteogram tady stávaly jako dva další panely

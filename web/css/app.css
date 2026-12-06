@@ -479,6 +479,9 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
 #rain-countdown.imminent { background: color-mix(in srgb, var(--blue) 20%, var(--glass2)); }
 #rain-countdown.clear    { background: color-mix(in srgb, var(--green) 14%, var(--glass2)); }
 .rc-icon { font-size: var(--fs-xl); line-height: 1; flex-shrink: 0; }
+/* Za sucha karta srážek ikonu nemá (viz renderRainCountdown) — prázdný
+   sloupec by odsadil text bez důvodu. */
+.rc-icon:empty { display: none; }
 .rc-icon svg, .rc-icon img { width: 38px; height: 38px; display: block; }
 .rc-body { min-width: 0; }
 .rc-title { font-size: var(--fs-md); font-weight: 800; letter-spacing: -.01em; }
@@ -624,6 +627,20 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
 }
 
 /* forecast panel inside left card */
+/* Hlava sekce Teď: místo, teplota, popis. Samostatný blok nad kartou
+   srážek — viz komentář v index.html. */
+#hero-panel {
+  padding: 1rem .95rem .85rem;
+  display: flex; flex-direction: column; gap: .3rem;
+  border-bottom: 1px solid var(--rowline);
+}
+#hero-panel .place { margin: 0; }
+#hero-panel .fc-hero { align-items: center; gap: .85rem; margin: .15rem 0 .2rem; }
+#hero-panel .fc-hero-right { padding-bottom: 0; }
+#hero-panel .fc-desc { font-size: var(--fs-lg); }
+.fc-temp-big .neg { font-weight: 700; margin-right: -.12em; }
+#fc-headline { font-size: var(--fs-body); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+
 #forecast-panel {
   padding: .9rem .95rem .7rem;
   display: flex; flex-direction: column; gap: .2rem;
@@ -632,17 +649,16 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
 .fc-hero {
   display: flex; align-items: flex-end; gap: .75rem; margin-bottom: .4rem;
 }
+/* Plná barva textu, ne přechod. Gradientní číslo (jantar→oheň, za mrazu
+   azurová→fialová) bylo dekorace: barva nic neříkala, co by neříkalo číslo
+   samo, a fialová je v systému vyhrazená modelovým vrstvám. Čitelnost
+   největšího čísla na obrazovce nesmí záviset na tom, jak dopadne přechod
+   na konkrétním pozadí. */
 .fc-temp-big {
-  font-size: var(--fs-hero); font-weight: 800; line-height: .95; letter-spacing: -.045em;
-  background: linear-gradient(135deg, var(--temp1), var(--temp2));
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  font-size: calc(var(--fs-hero) * 1.15); font-weight: 800; line-height: .9; letter-spacing: -.05em;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.fc-temp-big.cold {
-  background: linear-gradient(135deg, #7DC4F0, #38bdf8, #818cf8);
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-}
-.fc-hero-icon svg, .fc-hero-icon img { width: 48px; height: 48px; display: block; }
 .fc-hero-right { display: flex; flex-direction: column; gap: .2rem; padding-bottom: .35rem; }
 .fc-desc { font-size: var(--fs-md); font-weight: 700; display: flex; align-items: center; gap: .35rem; }
 .fc-desc svg, .fc-desc img { width: 22px; height: 22px; flex-shrink: 0; }
@@ -721,9 +737,9 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
    světlém motivu). Fialová je v systému vyhrazená odvozeným a modelovým
    vrstvám — narace z jazykového modelu je přesně to. */
 .verdict-ai-badge {
-  display: inline-flex; align-items: center; gap: .25rem;
-  font-size: var(--fs-tiny); font-weight: 800; color: var(--purple-text);
-  text-transform: uppercase; letter-spacing: .07em; margin-bottom: .3rem;
+  display: block;
+  font-size: var(--fs-tiny); font-weight: 600; color: var(--muted);
+  margin-bottom: .25rem;
 }
 #storm-trend.approaching { color: var(--red-text); }
 #storm-trend.receding    { color: var(--green-text); }
@@ -766,12 +782,18 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
 #ai-answer.show { display: block; }
 
 /* accuracy footnote */
+/* Účetnictví přesnosti — v sekci Data jako samostatný blok, ne poznámka
+   pod čarou pod textem předpovědi. */
 #accuracy-line {
-  font-size: var(--fs-tiny); color: var(--muted); margin-top: .4rem;
-  padding-top: .4rem; border-top: 1px dashed var(--rowline); display: none;
+  font-size: var(--fs-body); color: var(--text); line-height: 1.5;
+  padding: .85rem .95rem .2rem; display: none;
 }
 #accuracy-line.show { display: block; }
-#accuracy-line b { color: var(--green-text); }
+#accuracy-line b { color: var(--text); font-variant-numeric: tabular-nums; }
+#accuracy-line .acc-sub {
+  display: block; margin-top: .25rem;
+  font-size: var(--fs-tiny); color: var(--muted); line-height: 1.45;
+}
 
 /* ── Aktivitní indexy ───────────────────────────────────────────────────── */
 #activities-panel {
@@ -846,7 +868,7 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
    Stav (uloženo / zapnuto) nese prstenec v barvě, ne jiný tvar — stejně jako
    u zapnutých vrstev mapy. */
 /* Ikona a popisek vedle sebe — data-icon vkládá SVG před .lbl. */
-#btn-compare, #btn-fav, #btn-push, #btn-test-push, .share-row button {
+#btn-compare, #btn-fav, #btn-push, #btn-test-push, #btn-share-2, .share-row button {
   display: flex; align-items: center; gap: .45rem;
   padding: .5rem .8rem; border-radius: var(--r-pill); cursor: pointer;
   border: none; background: var(--glass2); color: var(--text);
@@ -855,9 +877,9 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
   text-align: left; min-height: 38px;
   transition: background .12s;
 }
-#btn-compare:hover, #btn-fav:hover, #btn-push:hover, #btn-test-push:hover,
+#btn-compare:hover, #btn-fav:hover, #btn-push:hover, #btn-test-push:hover, #btn-share-2:hover,
 .share-row button:hover { background: color-mix(in srgb, var(--text) 8%, var(--glass2)); }
-#btn-compare:active, #btn-fav:active, #btn-push:active,
+#btn-compare:active, #btn-fav:active, #btn-push:active, #btn-share-2:active,
 #btn-test-push:active:not(:disabled), .share-row button:active { transform: scale(.98); }
 #btn-test-push:disabled { opacity: .5; cursor: default; }
 /* Zapnuto/uloženo = barevný prstenec, ne jiný tvar. */
@@ -870,6 +892,20 @@ button.glass-btn svg { width: 17px; height: 17px; display: block; }
 #btn-push { display: none; width: calc(100% - 1.5rem); margin: 0 .75rem .55rem; }
 #btn-push.available { display: flex; }
 .share-row { display: flex; gap: .45rem; margin: 0 .75rem .7rem; }
+/* Mřížka akcí k místu. Tlačítka si display řídí sama (.show/.available),
+   flex-wrap s polovičním základem z nich udělá 2×2, a když některé chybí
+   (push bez podpory), zbylá se roztáhnou místo díry. */
+.place-actions {
+  display: flex; flex-wrap: wrap; gap: .45rem;
+  margin: .6rem .75rem .8rem;
+}
+.place-actions > button {
+  flex: 1 1 calc(50% - .45rem); width: auto !important; margin: 0 !important;
+  justify-content: center; min-width: 0;
+}
+#tools-panel { padding: .8rem .95rem .4rem; }
+#tools-panel .share-row { margin: .4rem 0 .6rem; }
+#tools-panel #btn-test-push { width: 100%; }
 .share-row button { flex: 1; justify-content: center; }
 
 /* wu-own-panel inside left card */
@@ -2184,6 +2220,7 @@ button.ctrl.active {
 #verif-panel .vf-bar.good { background: var(--green, #30D158); }
 #verif-panel .vf-bar.mid { background: var(--orange); }
 #verif-panel .vf-bar.bad { background: var(--red); }
+#verif-panel .vf-bar.dry { background: var(--rowline); }
 #verif-panel .vf-pct { font-size: var(--fs-tiny); font-weight: 700; margin-top: .15rem; }
 #verif-panel .vf-day { font-size: var(--fs-tiny); color: var(--muted); }
 #verif-panel .vf-note { font-size: var(--fs-tiny); color: var(--muted); line-height: 1.45; margin-top: .35rem; }
@@ -2606,9 +2643,12 @@ body.embed #left-card { top: 100px; bottom: 1rem; }
     position: fixed; top: 0; left: 0; right: 0;
     padding: 8px 8px 6px; gap: .4rem;
   }
+  /* Clona je PLNÁ až k dolní hraně lišty a teprve pod ní 10 px přechodu.
+     Přechod od 62 % výšky nechával text rolující pod lištou prosvítat mezi
+     tlačítky (na screenshotu půl věty "Beze srážek celých…" pod hledáním). */
   #topbar::before {
-    content: ""; position: absolute; inset: -1px 0 0;
-    background: linear-gradient(180deg, var(--bg) 62%, transparent);
+    content: ""; position: absolute; inset: -1px 0 -10px;
+    background: linear-gradient(180deg, var(--bg) calc(100% - 10px), transparent);
     z-index: -1; pointer-events: none;
   }
   /* Topbar na mobilu: hledání je hlavní prvek řádku, ne poslední zbytek.
@@ -2624,7 +2664,15 @@ body.embed #left-card { top: 100px; bottom: 1rem; }
   #topbar #btn-share { display: none; }
   .search-wrap { max-width: none; min-width: 0; flex: 1 1 auto; }
   #refresh-time { display: none; }
-  #alert-bar { top: 56px; left: 8px; max-width: calc(100vw - 16px); }
+  /* Výstraha na mobilu NENÍ plovoucí. Fixní pilulka pod topbarem visela
+     přes všechno, co pod ní rolovalo — přes mapu, přes teplotu, přes graf —
+     a s tím, co ukazovala, neměla nic společného. Teď stojí v toku hned nad
+     kartou místa: je to první, co člověk v obsahu čte, a při rolování
+     odjede s ním. Pořadí 6 = stejné jako levá karta, v DOMu je před ní. */
+  #alert-bar {
+    position: relative; top: auto; left: auto; order: 6; z-index: 10;
+    max-width: none; margin: .5rem .6rem 0;
+  }
 
   /* sheet: levá karta začíná pod mapou a roluje přes ni */
   /* Bouřkový banner vytažený z levé karty na úroveň <body> (viz rail.js).
@@ -2837,6 +2885,13 @@ body.embed #left-card { top: 100px; bottom: 1rem; }
     padding: .3rem .6rem;
   }
   #radar-legend.show { display: flex; }
+  /* Výběr veličiny u stanic a legenda radaru jsou nastavení mapy. Ve
+     výchozím stavu skryté, odkryje je tlačítko Vrstvy spolu s panelem
+     zdrojů (body.layers-open, viz layers.js). Bez toho stály nad předpovědí
+     čtyři řádky ovládání a hlava s teplotou vycházela až na spodní hranu
+     první obrazovky. */
+  body:not(.layers-open) #layer-selector,
+  body:not(.layers-open) #radar-legend.show { display: none; }
   #radar-legend .legend-title { flex: none; }
   .legend-bar { flex: 1; width: auto; margin: 0; }
   .legend-labels { flex: none; gap: .4rem; }
