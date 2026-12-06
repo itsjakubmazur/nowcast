@@ -487,7 +487,19 @@ export function updateStormBar() {
 }
 
 // ── Srážkový sparkline — teď z celé série (grid.series), ne jen obálky ──────
+let _sparkPt = null;
+let _sparkWired = false;
 export function drawRainSpark(ptId) {
+  _sparkPt = ptId;
+  // Pás mění šířku s pohledem (Teď / Mapa) — sloupce se musí překreslit,
+  // jinak by zůstaly v šířce, ve které se kreslily poprvé.
+  if (!_sparkWired) {
+    _sparkWired = true;
+    let raf = 0;
+    const again = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (_sparkPt != null) drawRainSpark(_sparkPt); }); };
+    window.addEventListener("resize", again, { passive: true });
+    window.addEventListener("nowcast:view", again);
+  }
   const wrap = document.getElementById("rain-spark-wrap");
   const canvas = document.getElementById("rain-spark");
   // ptId null = světový režim — sparkline jede z českého gridu, skryj ho

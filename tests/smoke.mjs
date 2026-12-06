@@ -162,6 +162,16 @@ function rmrf(p) { fs.rmSync(p, { recursive: true, force: true }); }
 // Čekání na podmínku, která potřebuje dynamický import (a tedy async).
 // page.waitForFunction() se na to nedá použít: async callback vrací Promise,
 // kterou Playwright vyhodnotí jako truthy hned napoprvé.
+// Přepnutí pohledu (Návrh 4: Teď / Den a týden / Mapa / Proč tomu věřit).
+// Klikne na viditelnou záložku — na desktopu v hlavičce, na mobilu dole.
+async function view(page, v) {
+  await page.evaluate(v => {
+    const all = [...document.querySelectorAll(`button[data-view="${v}"]`)];
+    (all.find(b => b.offsetParent) || all[0])?.click();
+  }, v);
+  await page.waitForTimeout(150);
+}
+
 async function waitForAsync(page, fn, timeoutMs = 8000, stepMs = 100) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
@@ -560,6 +570,7 @@ async function main() {
   assertTrue(verdictHtml.includes("Testovací AI verdikt"), "AI verdikt z workeru nahradil šablonu");
 
   // ── Přesnost nowcastu ─────────────────────────────────────────────────────
+  await view(page, "why");
   await page.waitForSelector("#accuracy-line.show", { timeout: 5000 });
   const accText = await page.textContent("#accuracy-line");
   assertTrue(/\+10′ 67\s?%/.test(accText) && /\+20′ 52\s?%/.test(accText),
@@ -592,6 +603,7 @@ async function main() {
   // Proužek "Dnes" a samostatný meteogram tady stávaly jako dva další panely
   // nad týdnem a počítaly se z týchž hodin. Test proto hlídá i to, že už
   // NEEXISTUJÍ — jinak by se mohly tiše vrátit.
+  await view(page, "week");
   await page.waitForSelector("#fc7-detail .fc7d-hour", { timeout: 8000 });
   const zbytky = await page.evaluate(() => ({
     fc24: !!document.getElementById("fc24"),
@@ -620,171 +632,59 @@ async function main() {
   // látky.
   assertTrue(aqText.includes("PM2,5"), "panel kvality ovzduší se vykreslil");
 
-  // ── Navigace sekcí — skáče, NESKRÝVÁ ─────────────────────────────────────
-  // Regrese, kterou tenhle blok hlídá, je ta nejdražší z celé appky: první
-  // verze navigace obsah filtrovala a jedno klepnutí palcem schovalo nowcast
-  // i předpověď. Test proto neověřuje jen skok, ale hlavně to, že po přepnutí
-  // je pořád všechno vidět.
+  // ── Pohledy (Návrh 4, 12/2026) ───────────────────────────────────────────
+  // Dřív byla navigace jen skákání v jednom svitku, protože filtrování bez
+  // vidět, že se něco schovává, působilo jako ztráta funkcí. Teď jsou to
+  // čtyři pojmenované záložky a ta aktivní je vždy vidět. Test hlídá, že
+  // každý pohled ukazuje to svoje, záložka hlásí stav (aria-pressed) a adresa
+  // nese pohled, aby šel sdílet a Zpět vracel.
   {
-    const secs = await page.evaluate(() =>
-      [...document.querySelectorAll("#secnav button")].map(b => b.dataset.sec));
-    assertTrue(secs.join(",") === "now,today,week,data",
-      `navigace nabízí čtyři sekce (${secs.join(",")})`);
-
-    await page.click('#secnav button[data-sec="data"]');
-    await page.waitForTimeout(400);
-    const stillVisible = await page.evaluate(() => {
-      const vis = id => {
-        const el = document.getElementById(id);
-        return !!el && getComputedStyle(el).display !== "none";
-      };
-      return { fc7: vis("fc7"), precip: vis("precip-panel"),
-               forecast: vis("forecast-panel"), aq: vis("aq-panel") };
-    });
-    assertTrue(Object.values(stillVisible).every(Boolean),
-      `po přepnutí na Data zůstalo VŠECHNO viditelné (${JSON.stringify(stillVisible)})`);
-
-    const pressed = await page.evaluate(() =>
-      document.querySelector('#secnav button[data-sec="data"]').getAttribute("aria-pressed"));
-    assertTrue(pressed === "true", "aktivní tlačítko hlásí aria-pressed");
-
-    // Skok musí cíl DOSTAT NAHORU. Dřív to měřil ujetý počet pixelů, ale to
-    // je vlastnost rozvržení, ne navigace: jak se appka zhušťovala, vzdálenost
-    // klesala, až test začal padat na prahu, i když skok fungoval správně.
-    // Testuje se proto to, co navigace slibuje — po klepnutí je začátek sekce
-    // na obrazovce nahoře.
-    // Výchozí stav je schválně "úplně dole ve všech svitcích" — jinak by
-    // sedmidenní výhled mohl na startu náhodou už nahoře být a skok by se
-    // nedal odlišit od nicnedělání.
-    await page.evaluate(() => {
-      window.scrollTo({ top: 99999 });
-      for (const id of ["left-card", "right-panel"]) {
-        const el = document.getElementById(id);
-        if (el) el.scrollTop = 99999;
-      }
-    });
-    await page.waitForTimeout(200);
-    const topOf = id => page.evaluate(
-      i => document.getElementById(i).getBoundingClientRect().top, id);
-    const before = await topOf("fc7");
-    await page.click('#secnav button[data-sec="week"]');
-    await page.waitForTimeout(700);
-    // Počkej, až doběhnou animace. Panely nabíhají přes transform, a ten se
-    // do getBoundingClientRect počítá — měření uprostřed náběhu je posunuté
-    // o celou dráhu animace (tady o 10 px, což stačilo na spadlý test).
-    await page.waitForFunction(
-      () => document.getAnimations().every(a => a.playState !== "running"),
-      null, { timeout: 4000 }).catch(() => {});
-    const after = await topOf("fc7");
-    assertTrue(Math.abs(after - before) > 20 && after >= -8 && after < 160,
-      `klepnutí na sekci vytáhne její začátek nahoru (${Math.round(before)} → ${Math.round(after)} px od horní hrany)`);
-  }
-
-  // ── Přepínač sekcí se musí vykreslit jako pilulka ────────────────────────
-  // Konkrétní chyba, kterou tenhle blok hlídá: lišta byla potomkem #left-card,
-  // ta má backdrop-filter, a ten podle spec zakládá containing block pro
-  // position:fixed. Lišta se proto nepřilepila k oknu, ale ke kartě, přistála
-  // přes tlačítka Sdílet/Embed a její sklo se rozmazalo proti sklu rodiče,
-  // takže z ní zbyl holý text bez pozadí. Test kontroluje příčinu (žádný
-  // filtrující předek) i následek (opravdové pozadí, jezdec na správném
-  // segmentu, na mobilu přilepení k dolní hraně okna).
-  {
-    const noFilteredAncestor = await page.evaluate(() => {
-      const bad = [];
-      for (let n = document.getElementById("secnav")?.parentElement;
-           n && n !== document.documentElement; n = n.parentElement) {
-        const s = getComputedStyle(n);
-        const props = [s.filter, s.backdropFilter, s.webkitBackdropFilter,
-                       s.transform, s.perspective];
-        if (props.some(v => v && v !== "none")) bad.push(n.id || n.tagName);
-      }
-      return bad;
-    });
-    assertTrue(noFilteredAncestor.length === 0,
-      `přepínač nemá předka s filtrem/transformem (${noFilteredAncestor.join(",") || "žádný"})`);
-
-    const skin = await page.evaluate(() => {
-      const nav = document.getElementById("secnav");
-      const s = getComputedStyle(nav);
-      const r = nav.getBoundingClientRect();
-      return { bg: s.backgroundColor, radius: parseFloat(s.borderRadius),
-               shadow: s.boxShadow, w: r.width, h: r.height };
-    });
-    assertTrue(!/rgba\(0, 0, 0, 0\)|transparent/.test(skin.bg),
-      `přepínač má vlastní pozadí (${skin.bg})`);
-    // Od redesignu 12/2026 je přepínač segmentový pruh přes celou šířku
-    // sloupce (žádná plovoucí pilulka) — hlídá se, že je to opravdu pruh.
-    assertTrue(skin.h > 24 && skin.w > 160,
-      `přepínač je souvislý pruh (${Math.round(skin.w)}×${Math.round(skin.h)})`);
-
-    // Jezdec: --sec-i musí sedět na pořadí aktivního tlačítka.
-    for (const [sec, idx] of [["now", 0], ["today", 1], ["week", 2], ["data", 3]]) {
-      await page.click(`#secnav button[data-sec="${sec}"]`);
-      const i = await page.evaluate(() =>
-        getComputedStyle(document.getElementById("secnav")).getPropertyValue("--sec-i").trim());
-      assertTrue(Number(i) === idx, `jezdec stojí na sekci ${sec} (--sec-i=${i})`);
+    const views = await page.evaluate(() =>
+      [...document.querySelectorAll("#viewnav button")].map(b => b.dataset.view));
+    assertTrue(views.join(",") === "now,week,map,why",
+      `navigace nabízí čtyři pohledy (${views.join(",")})`);
+    const vis = id => page.evaluate(i => {
+      const el = document.getElementById(i);
+      if (!el) return false;
+      const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && s.visibility !== "hidden";
+    }, id);
+    const expect = {
+      now: { ukaz: ["hero-panel", "precip-panel", "now48", "map"], skryj: ["fc7", "models-panel"] },
+      week: { ukaz: ["fc7", "week-head", "aq-panel"], skryj: ["hero-panel", "map", "models-panel"] },
+      map: { ukaz: ["map", "radar-bar"], skryj: ["hero-panel", "fc7"] },
+      why: { ukaz: ["models-panel", "accuracy-line", "why-head"], skryj: ["hero-panel", "fc7", "map"] },
+    };
+    for (const [v, { ukaz, skryj }] of Object.entries(expect)) {
+      await view(page, v);
+      const ok = [], bad = [];
+      for (const id of ukaz) (await vis(id) ? ok : bad).push("+" + id);
+      for (const id of skryj) (await vis(id) ? bad : ok).push("-" + id);
+      assertTrue(bad.length === 0, `pohled ${v} ukazuje to svoje (${bad.join(", ") || "vše sedí"})`);
+      const st = await page.evaluate(() => ({
+        pressed: document.querySelector("#viewnav button[aria-pressed=\"true\"]")?.dataset.view,
+        body: document.body.dataset.view, hash: location.hash,
+      }));
+      assertTrue(st.pressed === v && st.body === v, `záložka ${v} hlásí aria-pressed (${st.pressed})`);
+      if (v !== "now") assertTrue(st.hash.length > 1, `adresa nese pohled ${v} (${st.hash})`);
     }
-
-    // Na mobilu se přepínač po odrolování k obsahu přilepí pod hlavičku
-    // (redesign 12/2026: mapa a časový pás nahoře, obsah pod nimi).
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(300);
-    // Doprostřed obsahu — na úplném konci by lištu odtlačila patička.
-    await page.evaluate(() => {
-      const c = document.getElementById("content").getBoundingClientRect();
-      window.scrollTo(0, window.scrollY + c.top + Math.min(1200, c.height / 2));
-    });
-    await page.waitForTimeout(300);
-    const mob = await page.evaluate(() => {
-      const r = document.getElementById("secnav").getBoundingClientRect();
-      const s = getComputedStyle(document.getElementById("secnav"));
-      const head = document.getElementById("topbar").getBoundingClientRect();
-      return { topGap: r.top - head.bottom, left: r.left,
-               width: r.width, pos: s.position, vw: window.innerWidth };
-    });
-    assertTrue(mob.pos === "sticky" && Math.abs(mob.topGap) <= 2,
-      `na mobilu je přepínač přilepený pod hlavičkou (${Math.round(mob.topGap)} px pod ní)`);
-    assertTrue(mob.width > mob.vw * 0.8,
-      `spodní lišta jde přes celou šířku (${Math.round(mob.width)} z ${mob.vw} px)`);
-
-    // Po odrolování dolů musí být pořád čitelná: kdyby byla průsvitná jako
-    // desktopové sklo, text pod ní by prosvítal a lišta by opticky zmizela.
-    // Pozor na formát: color-mix() se nepočítá do rgba(), ale do
-    // "color(srgb r g b / a)". Když se alfa nedá přečíst, test PADÁ — jinak
-    // by fallback na 1 tvrdil, že je všechno v pořádku, aniž by cokoli změřil.
-    const alpha = await page.evaluate(() => {
-      const bg = getComputedStyle(document.getElementById("secnav")).backgroundColor;
-      let m = bg.match(/^rgba?\(([^)]+)\)/);
-      if (m) {
-        const p = m[1].split(/[,/]/).map(v => parseFloat(v));
-        return p.length > 3 ? p[3] : 1;          // rgb() bez alfy = krycí
-      }
-      m = bg.match(/^color\([^/)]+\/\s*([\d.]+)\s*\)/);
-      if (m) return parseFloat(m[1]);
-      if (/^color\(/.test(bg)) return 1;         // color() bez lomítka = krycí
-      return NaN;                                 // neznámý formát → pád
-    });
-    assertTrue(Number.isFinite(alpha) && alpha > 0.85,
-      `spodní lišta je krycí, ne průsvitná (alfa ${alpha})`);
-
-    // SHOT=<adresář> uloží obě podoby lišty k očnímu srovnání. Geometrii
-    // ověří asserty, ale jestli to vypadá jako pilulka, rozhodne jen oko.
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/secnav-mobil.png` });
-
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.waitForTimeout(300);
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/secnav-desktop.png` });
-
-    // Na desktopu lišta visí NAD kartou, ne přes ni.
-    const stack = await page.evaluate(() => {
-      const sc = document.getElementById("content");
-      if (sc) sc.scrollTop = 0;
-      const n = document.getElementById("secnav").getBoundingClientRect();
-      const c = document.getElementById("left-card").getBoundingClientRect();
-      return { navBottom: n.bottom, cardTop: c.top };
-    });
-    assertTrue(stack.navBottom <= stack.cardTop + 1,
-      `přepínač nepřekrývá levou kartu (${Math.round(stack.navBottom)} ≤ ${Math.round(stack.cardTop)})`);
+    // Zpět v prohlížeči vrátí předchozí pohled
+    await page.goBack();
+    await page.waitForTimeout(200);
+    const back = await page.evaluate(() => document.body.dataset.view);
+    assertTrue(back === "map", `Zpět vrátí předchozí pohled (${back})`);
+    // šipky v záložkách
+    await view(page, "now");
+    await page.focus('#viewnav button[data-view="now"]');
+    await page.keyboard.press("ArrowRight");
+    const afterKey = await page.evaluate(() => document.body.dataset.view);
+    assertTrue(afterKey === "week", `šipka doprava přepne na další pohled (${afterKey})`);
+    // odkaz "Den a týden →" v Teď
+    await view(page, "now");
+    await page.click('#now48 .sec-link');
+    assertTrue(await page.evaluate(() => document.body.dataset.view) === "week",
+      "odkaz Den a týden v Teď přepne pohled");
+    await view(page, "now");
   }
 
   // ── Hlavičky panelů mluví jedním hlasem ──────────────────────────────────
@@ -792,7 +692,11 @@ async function main() {
   // o dva stupně hlasitěji než ostatní hlavičky (verzálky, prostrkání, šedá).
   // Ve svitku to nevypadá jako důraz, ale jako že tam ty panely nepatří.
   {
-    const heads = await page.evaluate(() => {
+    // Hlavičky jsou rozeseté po čtyřech pohledech — sbírají se ze všech.
+    const heads = [];
+    for (const v of ["now", "week", "why"]) {
+      await view(page, v);
+      heads.push(...await page.evaluate(() => {
       const sel = ".fc7-title, .aq-title, .meteo-title, .astro-title,"
         + " .mdl-title, .pp-title, .vf-title";
       const out = [];
@@ -803,7 +707,9 @@ async function main() {
                    up: s.textTransform, c: s.color });
       }
       return out;
-    });
+      }));
+    }
+    await view(page, "now");
     assertTrue(heads.length >= 4, `hlavičky panelů se našly (${heads.length})`);
     // Redesign 12/2026: větné písmo, žádné verzálky s prostrkáním.
     const odd = heads.filter(h => h.up === "uppercase" || h.size !== heads[0].size
@@ -1283,7 +1189,10 @@ async function main() {
   // výš. Výsledek vlastního kliknutí nebyl vidět a muselo se rolovat zpátky.
   // Detail se proto rozbaluje PŘÍMO POD ŘÁDKEM — a když to umí, není proč
   // mít proužek a meteogram zvlášť: dnešek je prostě první rozbalený den.
+  // Návrh 4: na desktopu je týden řada sedmi sloupců a detail jde pod celou
+  // řadu (#fc7-detail-slot); na mobilu zůstává přímo pod řádkem.
   {
+    await view(page, "week");
     const zaklad = await page.evaluate(() => {
       const dnes = new Date().toLocaleString("sv-SE").slice(0, 10);
       const otevreny = document.querySelector("#fc7-grid .fc7-day.fc7-open");
@@ -1325,7 +1234,8 @@ async function main() {
         jeTam: !!box,
         // Klíčová vlastnost: detail musí být HNED POD tím řádkem, na který se
         // klepnulo — ne někde jinde na stránce.
-        hnedPod: box ? cil.nextElementSibling === box : false,
+        hnedPod: box ? (cil.nextElementSibling === box
+          || (box.parentElement?.id === "fc7-detail-slot" && innerWidth > 768)) : false,
         fazi: box ? box.querySelectorAll(".fc7d-group").length : 0,
         pruhuHodin: box ? box.querySelectorAll(".fc7d-hours").length : 0,
         hodin: box ? box.querySelectorAll(".fc7d-hour").length : 0,
@@ -1419,7 +1329,10 @@ async function main() {
     // je jeho jediné bydliště rozbalený detail dneška — kdyby zůstal
     // rozbalený pátek, odskočila by navigace na cizí den.
     const naDnes = await page.evaluate(async () => {
-      document.querySelector('#secnav button[data-sec="today"]').click();
+      // Pohled Den a týden otevírá dnešek, i když byl předtím rozbalený jiný den.
+      document.querySelector('#viewnav button[data-view="now"]').click();
+      await new Promise(r => setTimeout(r, 100));
+      document.querySelector('#viewnav button[data-view="week"]').click();
       await new Promise(r => setTimeout(r, 500));
       const otevreny = document.querySelector("#fc7-grid .fc7-day.fc7-open");
       return {
@@ -1440,7 +1353,8 @@ async function main() {
       const poPrepnuti = {
         otevrenych: document.querySelectorAll(".fc7-day.fc7-open").length,
         hnedPod: document.getElementById("fc7-detail")
-          ? jiny.nextElementSibling === document.getElementById("fc7-detail") : false,
+          ? (jiny.nextElementSibling === document.getElementById("fc7-detail")
+             || document.getElementById("fc7-detail").parentElement?.id === "fc7-detail-slot") : false,
       };
       jiny.click();   // druhé klepnutí na týž den = zavřít
       await new Promise(r => setTimeout(r, 300));
@@ -1684,6 +1598,10 @@ async function main() {
   await pageM.route("https://*.workers.dev/**", route => route.fulfill({ body: "{}", contentType: "application/json" }));
   await pageM.goto(`${base}/?lat=50.09&lon=14.40&q=TestObec`, { waitUntil: "load" });
   await pageM.waitForSelector("#rain-countdown.show", { timeout: 8000 });
+  // Na mobilu je mapa samostatný pohled (Návrh 4) — testy ovládání radaru
+  // se dělají tam, hlava Teď se pak kontroluje po návratu.
+  await view(pageM, "map");
+  await pageM.waitForTimeout(300);
   const ctrlBox = await pageM.locator("#btn-play").boundingBox();
   assertTrue(ctrlBox && ctrlBox.height >= 40, `radar ovládací tlačítka mají dost velký dotykový cíl na mobilu (výška=${ctrlBox?.height})`);
 
@@ -1755,6 +1673,7 @@ async function main() {
 
   // ── Redesign Teď (12/2026): pořadí, jedna věc jednou, lišta nic nekryje ──
   {
+    await view(pageM, "now");
     const r = await pageM.evaluate(() => {
       const top = id => document.getElementById(id)?.getBoundingClientRect().top ?? null;
       const alert = document.getElementById("alert-bar");
@@ -1782,12 +1701,15 @@ async function main() {
     });
     assertTrue(r.heroAbovePrecip, "hlava s teplotou stojí nad kartou srážek");
     assertTrue(r.alertPos !== "fixed", `výstraha na mobilu neplave přes obsah (position: ${r.alertPos})`);
-    assertTrue(!r.heroIcon && !r.rainBadge, "pod teplotou není velká ikona ani druhý štítek o srážkách");
+    // Návrh 4: barevná ikona počasí stojí VEDLE teploty (ne pod ní) a štítek
+    // o srážkách se neopakuje — srážky má karta pod hlavou.
+    assertTrue(r.heroIcon && !r.rainBadge, "ikona počasí je u teploty a srážky nemají druhý štítek");
     assertTrue(!r.accInNow, "statistika přesnosti není v sekci Teď, ale v Datech");
     assertTrue(!r.testPushInNow, "zkušební upozornění a Embed nejsou mezi akcemi k místu");
     assertTrue(r.selectorHidden, "výběr veličiny u stanic je na mobilu schovaný pod tlačítkem Vrstvy");
     assertTrue(r.tbIsTop, "horní lišta je krycí, obsah pod ní neprosvítá");
 
+    await view(pageM, "map");
     await pageM.click("#btn-layer-sheet");
     await pageM.waitForTimeout(150);
     const open = await pageM.evaluate(() =>
@@ -1824,7 +1746,8 @@ async function main() {
         snaps: [{ t: Date.now() - 4 * 3600000, h: { [nowHour]: { icon_seamless: 30 } }, done: [] }] },
     }));
   });
-  await pageMod.goto(`${base}/?lat=50.09&lon=14.40&q=TestObec`, { waitUntil: "load" });
+  // #duvera = rovnou pohled Proč tomu věřit (hash nese pohled, Návrh 4)
+  await pageMod.goto(`${base}/?lat=50.09&lon=14.40&q=TestObec#duvera`, { waitUntil: "load" });
   await pageMod.waitForSelector("#models-panel.show", { timeout: 8000 });
   const mdlRows = await pageMod.locator("#models-panel .mdl-row").count();
   assertTrue(mdlRows >= 5, `panel modelů ukazuje ${mdlRows} modelů`);
@@ -2585,6 +2508,7 @@ async function main() {
     })));
     await page.reload({ waitUntil: "load" });
     await waitForAsync(page, () => window.__nowcastInitDone === true, 8000);
+    await view(page, "now");
     await page.waitForTimeout(600);
 
     const sK = await page.evaluate(() => ({
@@ -2670,20 +2594,29 @@ async function main() {
   assertTrue(tailwind.length === 0, `žádný graf nekreslí tailwindovou paletou (${tailwind.length})`);
 
   // ── Dotykové cíle ──────────────────────────────────────────────────────
-  const cile = await page.evaluate(() => {
-    const out = {};
-    for (const sel of [".pp-tab", ".mtab", "#ai-ask-send"]) {
-      const el = document.querySelector(sel);
-      if (el) out[sel] = parseFloat(getComputedStyle(el, "::after").height) || 0;
-    }
-    return out;
-  });
+  // Ovládací prvky jsou v různých pohledech — změří se tam, kde jsou vidět.
+  const cile = {};
+  for (const v of ["now", "week", "why"]) {
+    await view(page, v);
+    Object.assign(cile, await page.evaluate(() => {
+      const out = {};
+      for (const sel of [".pp-tab", ".mtab", "#ai-ask-send"]) {
+        const el = document.querySelector(sel);
+        if (el && el.getBoundingClientRect().width > 0)
+          out[sel] = parseFloat(getComputedStyle(el, "::after").height) || 0;
+      }
+      return out;
+    }));
+  }
+  await view(page, "now");
   for (const [sel, h] of Object.entries(cile))
     assertTrue(h >= 44, `${sel} má dotykový cíl ${h} px (WCAG 2.5.8 minimum je 24)`);
 
   // ── Struktura dokumentu ────────────────────────────────────────────────
   const struktura = await page.evaluate(() => ({
-    h1: document.querySelectorAll("h1").length,
+    // Každý pohled má svůj h1; skryté pohledy (display: none) nejsou ve
+    // stromu přístupnosti, takže se počítá jen ten viditelný.
+    h1: [...document.querySelectorAll("h1")].filter(h => h.getClientRects().length).length,
     h2: document.querySelectorAll("h2").length,
     main: document.querySelectorAll('[role="main"], main').length,
     live: document.querySelectorAll("[aria-live]").length,
@@ -2715,26 +2648,28 @@ async function main() {
   assertTrue(orez === 0, `žádný řádek 7denního výhledu se neořezává (${orez})`);
 
   // ── Motiv má tři stavy ─────────────────────────────────────────────────
-  // Tlačítko v topbaru umí jen světlý/tmavý; kdo ho zmáčkl, se k "podle
-  // systému" nedostal zpátky, protože uložená volba vždy vyhraje.
+  // Tlačítko v topbaru umí jen světlý/tmavý; kdo ho zmáčkl, se k výchozímu
+  // stavu nedostal zpátky, protože uložená volba vždy vyhraje. Od Návrhu 4
+  // je výchozí světlý ("") a sledování systému je třetí, výslovná volba.
   const motiv = await page.evaluate(() => {
     const sel = document.getElementById("set-theme");
     if (!sel) return null;
     return { volby: [...sel.options].map(o => o.value), aktualni: sel.value };
   });
-  assertTrue(!!motiv && motiv.volby.length === 3 && motiv.volby.includes(""),
+  assertTrue(!!motiv && motiv.volby.length === 3 && motiv.volby.includes("")
+    && motiv.volby.includes("system"),
     `motiv nabízí tři stavy včetně systémového (${motiv?.volby})`);
 
   const prepnuto = await page.evaluate(() => {
     const sel = document.getElementById("set-theme");
-    sel.value = "light"; sel.dispatchEvent(new Event("change"));
+    sel.value = "dark"; sel.dispatchEvent(new Event("change"));
     const po = document.documentElement.getAttribute("data-theme");
     sel.value = ""; sel.dispatchEvent(new Event("change"));
-    return { light: po, system: document.documentElement.getAttribute("data-theme"),
+    return { dark: po, vychozi: document.documentElement.getAttribute("data-theme"),
              ulozeno: localStorage.getItem("nowcast_theme") };
   });
-  assertTrue(prepnuto.light === "light" && prepnuto.system === null && !prepnuto.ulozeno,
-    `návrat na systémový motiv smaže uloženou volbu (${JSON.stringify(prepnuto)})`);
+  assertTrue(prepnuto.dark === "dark" && prepnuto.vychozi === null && !prepnuto.ulozeno,
+    `návrat na výchozí motiv smaže uloženou volbu (${JSON.stringify(prepnuto)})`);
 
   // ── Jedna pravda o dešti ───────────────────────────────────────────────
   // Tři místa v jedné kartě odpovídala na "kdy začne pršet" třemi různými
@@ -2777,15 +2712,16 @@ async function main() {
       const konec = css2.indexOf("}", i);
       return new Set([...css2.slice(i, konec).matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
     };
-    const tmavy = blok(":root {");
-    const svetlyMedia = blok(":root:not([data-theme]) {");
+    // Návrh 4: :root je světlý (výchozí), tmavý je [data-theme="dark"].
+    const svetlyRoot = blok(":root {");
+    const tmavyPevny = blok('[data-theme="dark"] {');
     const svetlyPevny = blok('[data-theme="light"] {');
     // Hlídají se jen barevné role. --radar-bar-h a spol. jsou provozní
     // proměnné nastavované JS a v motivech nemají co dělat.
-    const role = [...tmavy].filter(t => /-text$|-on-tint$|^--accent-solid$/.test(t));
+    const role = [...svetlyRoot].filter(t => /-text$|-on-tint$|^--accent-solid$/.test(t));
     const chybi = [];
     for (const t of role) {
-      if (!svetlyMedia?.has(t)) chybi.push(`${t} chybí v :root:not([data-theme])`);
+      if (!tmavyPevny?.has(t)) chybi.push(`${t} chybí v [data-theme="dark"]`);
       if (!svetlyPevny?.has(t)) chybi.push(`${t} chybí v [data-theme="light"]`);
     }
     assertTrue(role.length >= 10 && chybi.length === 0,
@@ -3049,6 +2985,7 @@ async function main() {
   // prvek se maluje POD pozicovaný, takže bannerу zmizel titulek a vidět
   // zůstal jen spodní řádek. Test se ptá prohlížeče, kdo je doopravdy navrchu.
   {
+    await view(page, "now");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
     const kryti = await page.evaluate(() => {

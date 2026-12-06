@@ -219,6 +219,13 @@ export function renderFcHero(fc) {
   tempEl.className = "fc-temp-big";
   if (iconEl) iconEl.innerHTML = now.wc != null ? wcIconSvg(now.wc, parseInt(now.t)) : "";
   descEl.textContent = now.wc != null ? wcLabel(now.wc) : "";
+  const dateEl = document.getElementById("now-date");
+  if (dateEl) {
+    const d = new Date();
+    const DNY = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"];
+    dateEl.textContent = `${DNY[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}. · ${
+      String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
   feelsEl.textContent = now.feels != null && Math.abs(now.feelsRaw - now.tempRaw) >= 2
     ? `Pocitová ${Math.round(now.feelsRaw)}°` : "";
   hero.style.display = "flex";
@@ -283,6 +290,21 @@ export function renderDayHeadline(fc) {
   el.style.display = "block";
 }
 
+
+// Barevné dvoubarevné ikony k údajům (Návrh 4): tah v barvě veličiny,
+// výplň téže barvy na 18 %. Barva nese druh údaje, ne hodnotu.
+const FACT_ICON = {
+  wind: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h8"/>',
+  hum: '<path class="f" d="M12 3.5s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11z"/>',
+  press: '<circle class="f" cx="12" cy="13" r="8"/><path d="M12 13l4-4"/><path d="M8 17h8"/>',
+  rain: '<path class="f" d="M7 14h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 7 14z"/><path d="M9 17l-1 3M13 17l-1 3M17 17l-1 3"/>',
+  uv: '<circle class="f" cx="12" cy="12" r="4.5"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+  bolt: '<path class="f" d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+};
+function factIcon(kind, color) {
+  return `<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true" style="color:${color}">${FACT_ICON[kind] || ""}</svg>`;
+}
+
 export function renderFcNow(fc, minutely) {
   const el = document.getElementById("fc-now");
   const now = fc.hourly[0];
@@ -309,30 +331,29 @@ export function renderFcNow(fc, minutely) {
   // vejde se asi dvanáct znaků verzálek a osmnáct malých. Delší text se uřízne
   // třemi tečkami a přestane být k něčemu — "v nárazech 18 k…" nikomu nepomůže.
   const stats = [
-    { label: "Vítr", val: now.wind != null ? String(now.wind) : "—",
+    { icon: "wind", label: "Vítr", val: now.wind != null ? String(now.wind) : "—",
       unit: now.wind != null ? `km/h${windDir ? " " + windDir : ""}` : "",
       sub: now.gust != null ? `nárazy ${now.gust} km/h` : "", color: "var(--teal)", pct: windPct },
-    { label: "Vlhkost", val: now.humidity != null ? String(now.humidity) : "—", unit: "%",
-      sub: "", color: "var(--green)", pct: humPct },
-    { label: "Tlak", val: now.pressure != null ? String(now.pressure) : "—", unit: "hPa",
+    { icon: "hum", label: "Vlhkost", val: now.humidity != null ? String(now.humidity) : "—", unit: "%",
+      sub: "", color: "var(--blue)", pct: humPct },
+    { icon: "press", label: "Tlak", val: now.pressure != null ? String(now.pressure) : "—", unit: "hPa",
       sub: "", color: "var(--purple)", pct: pressPct },
-    { label: "Srážky/h", val: num(now.precip ?? 0), unit: "mm",
-      sub: now.prob != null ? `šance ${now.prob} %` : "", color: "var(--blue)", pct: precipPct },
-    ...(now.uv != null ? [{ label: "UV index", val: num(now.uv), unit: "",
+    { icon: "rain", label: "Srážky/h", val: num(now.precip ?? 0), unit: "mm",
+      sub: now.prob != null ? `šance ${now.prob} %` : "", color: "var(--rain)", pct: precipPct },
+    ...(now.uv != null ? [{ icon: "uv", label: "UV index", val: num(now.uv), unit: "",
       sub: uvWord(now.uv), color: "var(--orange)", pct: Math.min(now.uv / 11 * 100, 100) }] : []),
-    ...(now.cape != null && now.cape >= 200 ? [{ label: "CAPE", val: String(now.cape), unit: "J/kg",
+    ...(now.cape != null && now.cape >= 200 ? [{ icon: "bolt", label: "CAPE", val: String(now.cape), unit: "J/kg",
       sub: "energie bouřek", color: "var(--red)", pct: Math.min(now.cape / 3000 * 100, 100) }] : []),
-    ...(nearGust != null && nearGust >= 25 ? [{ label: "Náraz 15 min", val: String(Math.round(nearGust)),
+    ...(nearGust != null && nearGust >= 25 ? [{ icon: "wind", label: "Náraz 15 min", val: String(Math.round(nearGust)),
       unit: "km/h", sub: "", color: "var(--blue)", pct: Math.min(nearGust / 120 * 100, 100) }] : []),
   ];
 
   el.style.display = "block";
   el.innerHTML = `<div class="tiles">
     ${stats.map(s => `<div class="tile">
-      <div class="tile-l"><span class="dot" style="background:${s.color}"></span>${esc(s.label)}</div>
+      <div class="tile-l">${factIcon(s.icon, s.color)}${esc(s.label)}</div>
       <div class="tile-v">${esc(s.val)}${s.unit ? `<span class="u">${esc(s.unit)}</span>` : ""}</div>
       ${s.sub ? `<div class="tile-s">${esc(s.sub)}</div>` : ""}
-      ${s.pct != null ? `<div class="fc-stat-bar"><div class="fc-stat-bar-fill" style="transform:scaleX(${(s.pct / 100).toFixed(3)});background:${s.color}"></div></div>` : ""}
     </div>`).join("")}
   </div>`;
 }
@@ -396,6 +417,16 @@ const DAY_TABS = [
 ];
 
 export function openDayDetail() { return _openDay; }
+
+// Pohled "Den a týden" začíná dneškem: přijde-li člověk z jiného pohledu,
+// nemá ho čekat rozbalený pátek, na který klepnul před hodinou.
+window.addEventListener("nowcast:view", e => {
+  if (e.detail?.view !== "week" || !_fc) return;
+  const dnes = locDateStr();
+  if (_openDay !== dnes && document.querySelector(`#fc7-grid .fc7-day[data-date="${dnes}"]`)) {
+    toggleDayDetail(dnes);
+  }
+});
 
 function closeDayDetail() {
   _dayChart?.destroy();
@@ -526,7 +557,13 @@ export function toggleDayDetail(dateStr) {
     <div class="fc7d-chart"><canvas id="fc7d-canvas"></canvas></div>
     </div>`;
 
-  row.insertAdjacentElement("afterend", box);
+  // Návrh 4: týden je řada sloupců a detail dne patří POD ni, přes celou
+  // šířku — vložený mezi sloupce by rozbil mřížku.
+  const slot = document.getElementById("fc7-detail-slot");
+  // Desktop: týden je řada sedmi sloupců, detail jde pod ni do slotu.
+  // Mobil: řádky pod sebou, detail se rozbalí PŘÍMO pod klepnutým dnem.
+  const wide = matchMedia("(min-width: 769px)").matches;
+  if (slot && wide) slot.appendChild(box); else row.insertAdjacentElement("afterend", box);
 
   box.querySelector("#fc7d-tabs")?.addEventListener("click", e => {
     const btn = e.target.closest(".mtab");
@@ -861,7 +898,47 @@ function paintRanges(grid, d) {
     const r = ((hi - tmax) / span) * 100;
     bar.style.left = l.toFixed(1) + "%";
     bar.style.right = r.toFixed(1) + "%";
+    // Sloupcové rozvržení týdne (Návrh 4) čte tytéž hodnoty svisle.
+    row.style.setProperty("--lo", l.toFixed(1) + "%");
+    row.style.setProperty("--hi", r.toFixed(1) + "%");
   });
+}
+
+
+// ── Věta nad týdnem (Návrh 4) ───────────────────────────────────────────────
+// Pohled Den a týden začíná větou, ne tabulkou: kam se týden posune
+// a kdy přijdou srážky. Počítá se z týchž denních dat, ze kterých jsou
+// sloupce pod ní, takže si nemůžou odporovat.
+const OD_DNE = ["neděle", "pondělí", "úterý", "středy", "čtvrtka", "pátku", "soboty"];
+const V_DEN = ["v neděli", "v pondělí", "v úterý", "ve středu", "ve čtvrtek", "v pátek", "v sobotu"];
+function renderWeekHead(d) {
+  const t = document.getElementById("week-title"), sub = document.getElementById("week-sub");
+  if (!t) return;
+  const mx = d.temperature_2m_max || [], mn = d.temperature_2m_min || [];
+  const n = Math.min(mx.length, 7);
+  if (n < 5) return;
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const diff = avg(mx.slice(n - 3, n)) - avg(mx.slice(0, 3));
+  const trend = diff >= 2 ? "Týden se oteplí" : diff <= -2 ? "Týden se ochladí" : "Teploty se moc nezmění";
+  const dn = i => new Date(d.time[i] + "T12:00:00").getDay();
+  const wet = i => (d.precipitation_sum?.[i] || 0) >= 1;
+  const snow = i => (d.snowfall_sum?.[i] || 0) >= 0.5;
+  const i0 = [...Array(n).keys()].find(wet);
+  let rain;
+  if (i0 == null) rain = "srážky nečekej";
+  else {
+    const what = snow(i0) ? "sníh" : (d.temperature_2m_max?.[i0] ?? 5) <= 1 ? "sníh" : "déšť";
+    rain = i0 === 0 ? `${what} už dnes` : i0 === 1 ? `zítra ${what}` : `od ${OD_DNE[dn(i0)]} ${what}`;
+  }
+  t.textContent = `${trend}, ${rain}`;
+  if (sub) {
+    const iMin = mn.slice(0, n).indexOf(Math.min(...mn.slice(0, n)));
+    const iMax = mx.slice(0, n).indexOf(Math.max(...mx.slice(0, n)));
+    const total = (d.precipitation_sum || []).slice(0, n).reduce((a, b) => a + (b || 0), 0);
+    sub.textContent = `Nejchladnější noc ${iMin === 0 ? "dnes" : V_DEN[dn(iMin)]} ${tminus(Math.round(mn[iMin]))}°, `
+      + `nejtepleji ${iMax === 0 ? "dnes" : V_DEN[dn(iMax)]} ${tminus(Math.round(mx[iMax]))}°. `
+      + (total >= 0.5 ? `Za týden spadne kolem ${num(Math.round(total))} mm.` : "Celý týden beze srážek.");
+  }
 }
 
 export function renderFc7(data, label, fc) {
@@ -934,6 +1011,7 @@ export function renderFc7(data, label, fc) {
   // Škála se počítá až po vykreslení, protože potřebuje minimum a maximum
   // celého týdne, ne jednotlivého dne.
   paintRanges(grid, d);
+  try { renderWeekHead(d); } catch (e) { console.error("week head:", e); }
 
   if (!grid.dataset.wired) {
     grid.dataset.wired = "1";
