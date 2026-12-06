@@ -51,6 +51,7 @@ import { esc, num } from "./utils.js";
 import { initUiIcons } from "./uiicons.js";
 import { initSections, markSectionAlerts } from "./sections.js";
 import { initStrip, renderStrip } from "./strip.js";
+import { initModelsChart } from "./modelschart.js";
 import { initRail } from "./rail.js";
 import { initToggleState } from "./togglestate.js";
 import { initLayerRail, showLayerRail } from "./layers.js";
@@ -531,7 +532,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   initUiIcons();   // emoji v tlačítkách → jednotná SVG ikonografie
   initSections();   // Teď / Dnes / Týden / Data — dělí dvacet panelů na čtyři pohledy
   initRail();       // bouřkový banner nahoru (mobil)
-  initStrip();      // časový pás: radar / 2 dny / týden
+  initStrip();      // graf 48 h v pohledu Teď
+  initModelsChart(); // graf modelů v pohledu Proč tomu věřit
   initToggleState();// .active → aria-pressed / aria-checked, jeden vlastník
   initLayerRail();  // panel vrstev: zdroje, průhlednost, zrcadlení stavu
 

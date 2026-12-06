@@ -596,6 +596,9 @@ export async function renderModelsPanel(lat, lon, signal) {
     if (ids.length < 3) { panel.classList.remove("show"); return; }
     // mezitím se mohlo přepnout místo
     if (state.currentLat?.toFixed(4) !== lat.toFixed(4)) return;
+    // Graf modelů v pohledu Proč tomu věřit (modelschart.js).
+    window.dispatchEvent(new CustomEvent("nowcast:models", { detail: {
+      series, label: id => metaFor(id)[1], main: MAIN_MODEL[0] } }));
 
     const localScores = verifyAndSnapshot(lat, lon, series);
     // Sdílená skóre ze serveru — bez nich by nový uživatel viděl prázdný

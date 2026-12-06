@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>nowcast — kdy přesně začne pršet?</title>
   <meta name="description" content="Živý radar, 2h nowcast a předpověď kamkoli na světě. V Česku s vlastní radarovou extrapolací ČHMÚ na minuty přesně." />
-  <meta name="theme-color" content="#0d1116" />
+  <meta name="theme-color" content="#f6f7f9" />
 
   <!-- Cloudflare Worker base URL — pokud se subdoména *.workers.dev liší, uprav zde -->
   <meta name="worker-base" content="https://nowcast-narrate.kubajzek.workers.dev" />
@@ -54,7 +54,7 @@
   <!-- defer: Chart.js neblokuje první vykreslení; meteogram se kreslí až po fetch dat -->
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
-<body>
+<body data-view="now">
 
 <!-- Stránka neměla jediný nadpis (h1–h6) ani landmark, takže pro odečítač
      byla jedna nerozlišená plocha o dvaceti panelech. Nadpis je vizuálně
@@ -72,6 +72,14 @@
     <svg class="logo-mark" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 9 14.5 4.6" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/></svg>
     <span class="logo-text">nowcast</span>
   </div>
+  <!-- Čtyři pohledy (Návrh 4). Na mobilu se stejné záložky kreslí dole
+       (#tabbar), tahle řada se schová. -->
+  <nav id="viewnav" aria-label="Pohledy">
+    <button type="button" data-view="now" aria-pressed="true">Teď</button>
+    <button type="button" data-view="week" aria-pressed="false">Den a týden</button>
+    <button type="button" data-view="map" aria-pressed="false">Mapa</button>
+    <button type="button" data-view="why" aria-pressed="false">Proč tomu věřit</button>
+  </nav>
   <div class="search-wrap suggest">
     <input id="search" type="text" placeholder="Hledat obec…" aria-label="Hledat obec" autocomplete="off" />
     <ul id="suggestions"></ul>
@@ -111,13 +119,7 @@
        Radar: kurzor je #timeline a řídí mapu. 2 dny a Týden: kurzor čte
        hodnoty z předpovědi; mapu neřídí a pás to říká. -->
   <div class="strip-head">
-    <div class="strip-zoom" role="tablist" aria-label="Měřítko časového pásu">
-      <button type="button" role="tab" data-zoom="radar" aria-selected="true">Radar</button>
-      <button type="button" role="tab" data-zoom="48h" aria-selected="false">2 dny</button>
-      <button type="button" role="tab" data-zoom="week" aria-selected="false">Týden</button>
-    </div>
     <div id="frame-time" role="status" aria-live="polite">—</div>
-    <div id="strip-readout" role="status" aria-live="polite" hidden></div>
     <div class="strip-meta"><span id="radar-t0"></span><span id="radar-updated"></span></div>
   </div>
 
@@ -141,22 +143,6 @@
       </div>
     </div>
     <span id="radar-source"></span>
-  </div>
-
-  <div class="strip-body" data-zoom="48h" hidden>
-    <div class="strip-chart">
-      <svg id="strip-svg-48" width="100%" height="104" role="img" aria-label="Teplota a srážky na 48 hodin"></svg>
-      <input type="range" class="strip-range" id="strip-range-48" min="0" max="47" value="0" aria-label="Hodina v předpovědi na 2 dny" />
-    </div>
-    <p class="strip-note">Mapa dál ukazuje radar. Model po hodinách jako vrstvu nemáme.</p>
-  </div>
-
-  <div class="strip-body" data-zoom="week" hidden>
-    <div class="strip-chart">
-      <svg id="strip-svg-week" width="100%" height="104" role="img" aria-label="Rozpětí teplot a úhrny srážek na týden"></svg>
-      <input type="range" class="strip-range" id="strip-range-week" min="0" max="6" value="0" aria-label="Den v týdnu, puštěním otevřeš jeho detail" />
-    </div>
-    <p class="strip-note">Puštěním kurzoru na dni otevřeš jeho hodiny.</p>
   </div>
   </div>
 </div>
@@ -262,17 +248,6 @@
 <!-- úchyt sheetu — jen mobil: tažením dolů zvětšíš mapu, klepnutím přepneš -->
 <div id="sheet-grabber" aria-hidden="true"><i></i></div>
 
-<!-- Navigace sekcí: SKÁČE, neskrývá. První verze filtrovala obsah a při
-     prvním skutečném použití se ukázalo, proč je to špatně — trefit palcem
-     spodní lištu znamenalo přijít o nowcast i předpověď, aniž by bylo vidět
-     proč. Teď jen ukazuje, kde jsi, a doveze tě jinam. -->
-<nav id="secnav" aria-label="Sekce">
-  <button type="button" data-sec="now" aria-pressed="true">Teď</button>
-  <button type="button" data-sec="today" aria-pressed="false">Dnes</button>
-  <button type="button" data-sec="week" aria-pressed="false">Týden</button>
-  <button type="button" data-sec="data" aria-pressed="false">Data</button>
-</nav>
-
 <!-- Levá floating karta -->
 <div id="left-card" role="main" aria-label="Nowcast a předpověď pro zvolené místo">
   <!-- Zásah bouřkou — nápadný banner, když predikovaná dráha buňky protne místo.
@@ -287,13 +262,21 @@
        takže první, co člověk na telefonu viděl, byl popis počasí v kartě
        o dešti ("Mlha") a teprve o kus níž znovu totéž u teploty. Teď je
        hlava nahoře a karta srážek mluví jen o srážkách.
-       Velká ikona počasí je pryč — DESIGN.md ji výslovně zakazuje
-       (anti-reference "obří počasová ikona") a u mlhy navíc ukazovala
-       sluníčko. Popis slovem je přesnější. -->
+       Návrh 4: nahoře věta o srážkách (odpočet), pod ní teplota s barevnou
+       ikonou stavu. Ikona se bere podle hodiny, takže mlha v noci není
+       sluníčko. -->
   <section id="hero-panel" data-sec="now" aria-labelledby="place">
-    <h2 class="place" id="place">Zvolte místo</h2>
+    <div class="now-where"><h2 class="place" id="place">Zvolte místo</h2><span class="now-date" id="now-date"></span></div>
     <div class="dist" id="dist"></div>
+    <div id="rain-countdown" role="status" aria-live="polite">
+      <div class="rc-icon" id="rc-icon"><img class="wicon" src="icons/weather/clear-day.svg" alt="" decoding="async"></div>
+      <div class="rc-body">
+        <div class="rc-title" id="rc-title">—</div>
+        <div class="rc-sub" id="rc-sub"></div>
+      </div>
+    </div>
     <div id="fc-hero" style="display:none" class="fc-hero">
+      <div class="fc-hero-icon" id="fc-hero-icon" aria-hidden="true"></div>
       <div class="fc-temp-big" id="fc-temp-big">—</div>
       <div class="fc-hero-right">
         <div class="fc-desc" id="fc-desc">—</div>
@@ -320,13 +303,6 @@
        uměly odporovat (a taky odporovaly: "Právě lije" nad "Sucho ještě 2 h").
        Teď je odpočet hlavou karty, graf tělem a ČHMÚ patičkou. -->
   <div id="precip-panel" data-sec="now">
-    <div id="rain-countdown" role="status" aria-live="polite">
-      <div class="rc-icon" id="rc-icon"><img class="wicon" src="icons/weather/clear-day.svg" alt="" decoding="async"></div>
-      <div class="rc-body">
-        <div class="rc-title" id="rc-title">—</div>
-        <div class="rc-sub" id="rc-sub"></div>
-      </div>
-    </div>
     <div class="pp-head">
       <h2 class="pp-title">Srážky</h2>
       <div class="pp-tabs" id="pp-tabs">
@@ -334,6 +310,7 @@
         <button type="button" class="pp-tab" data-scale="12h">12 h</button>
       </div>
       <span class="pp-src" id="minutely-src"></span>
+      <a href="#mapa" class="sec-link pp-maplink" data-goto="map">Radar na mapě →</a>
     </div>
     <!-- Vodorovná dráha se snapem: měřítko se mění přejetím prstu, ne klikem.
          Nativní scroll-snap, ne vlastní drag — má setrvačnost, gumový doraz
@@ -367,6 +344,20 @@
     <div id="cotrec-card"></div>
   </div>
 
+  <!-- Příštích 48 hodin — druhý graf Teď (strip.js). Posuvník přes graf
+       čte hodnoty do řádku nad ním. -->
+  <section id="now48" data-sec="now" aria-labelledby="now48-title">
+    <div class="sec-head">
+      <h2 class="pp-title" id="now48-title">Příštích 48 hodin</h2>
+      <a href="#tyden" class="sec-link" data-goto="week">Den a týden →</a>
+    </div>
+    <div class="now48-readout" id="now48-readout" role="status" aria-live="polite"></div>
+    <div class="strip-chart">
+      <svg id="strip-svg-48" width="100%" height="132" role="img" aria-label="Teplota a srážky na 48 hodin"></svg>
+      <input type="range" class="strip-range" id="strip-range-48" min="0" max="47" value="0" aria-label="Hodina v předpovědi na 2 dny" />
+    </div>
+  </section>
+
   <!-- Vlastní/sledovaná čidla. Bývala nad odpočtem, jenže nad kartou pro
        vybrané místo pak visely dvě cizí obce a mátlo to — vlastní čidla jsou
        zajímavá, ne však důležitější než "prší tady teď". -->
@@ -390,12 +381,6 @@
     <div id="rain-measured"></div>
   </div>
 
-  <!-- Aktivitní indexy -->
-  <div id="activities-panel" data-sec="now">
-    <div class="act-label"><span>Aktivity dnes</span><span>z hodinových dat</span></div>
-    <div class="act-grid" id="act-grid"></div>
-  </div>
-
   <div id="fav-row"></div>
   <!-- Akce k místu: jedna mřížka 2×2 místo šesti tlačítek přes celou šířku
        pod sebou. Ty zabíraly víc výšky než předpověď samotná. Zkušební
@@ -415,10 +400,32 @@
        stávaly nad ním a počítaly se z týchž hodin — po rozkliku dne v týdnu
        to byly tytéž hodnoty potřetí. Dnešek je teď prostě první rozbalený
        den; detail nese hodiny, fáze i přepínatelný graf. -->
+  <header class="page-head" id="week-head" data-sec="week">
+    <h1 class="page-title" id="week-title">Den a týden</h1>
+    <p class="page-sub" id="week-sub"></p>
+  </header>
+  <header class="page-head" id="why-head" data-sec="data">
+    <h1 class="page-title" id="why-title">Proč tomu věřit</h1>
+    <p class="page-sub" id="why-sub">Modrá čára je to, co ti appka ukazuje. Šedé čáry jsou jednotlivé modely — kde se rozcházejí, je předpověď nejistá.</p>
+  </header>
+  <section id="models-chart" data-sec="data" aria-labelledby="mc-title">
+    <h2 class="pp-title" id="mc-title">Teplota podle modelů, 48 h</h2>
+    <svg id="mc-svg" width="100%" height="280" role="img" aria-label="Teplota podle jednotlivých modelů na 48 hodin"></svg>
+  </section>
   <div class="fc7" id="fc7" data-sec="week" style="display:none">
     <h2 class="fc7-title">7 dní — <span id="fc7-place">—</span></h2>
     <div class="fc7-grid" id="fc7-grid"></div>
+    <div id="fc7-detail-slot"></div>
   </div>
+  <aside id="week-aside" data-sec="week" aria-label="Stojí za pozornost">
+    <h2 class="aside-title">Stojí za pozornost</h2>
+  <!-- Aktivitní indexy -->
+  <div id="activities-panel" data-sec="today">
+    <div class="act-label"><span>Aktivity dnes</span><span>z hodinových dat</span></div>
+    <div class="act-grid" id="act-grid"></div>
+  </div>
+
+  </aside>
   <!-- Pokročilá data — sbaleno, ať jádro (24h / průběh dne / meteogram / 7 dní)
        dýchá; rozbalí se jedním klepnutím, stav se pamatuje -->
   <!-- Sbalovací sekce "Podrobnější data" zrušená: panely dělí navigace
@@ -567,9 +574,9 @@
     <label class="set-row">
       <span>Motiv</span>
       <select id="set-theme">
-        <option value="">Podle systému</option>
-        <option value="light">Světlý</option>
+        <option value="">Světlý (výchozí)</option>
         <option value="dark">Tmavý</option>
+        <option value="system">Podle systému</option>
       </select>
     </label>
     <label class="set-row">
@@ -679,6 +686,13 @@
   <button class="layer-btn" data-layer="visibility_m" data-icon="eye">Viditelnost</button>
 </div>
 
+<!-- Záložky pohledů na mobilu — dole, na dosah palce -->
+<nav id="tabbar" aria-label="Pohledy">
+  <button type="button" data-view="now" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Teď</button>
+  <button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Týden</button>
+  <button type="button" data-view="map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>Mapa</button>
+  <button type="button" data-view="why" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Důvěra</button>
+</nav>
 <footer>Data: ČHMÚ (CC BY) · Open-Meteo (CC BY) · Radar: vlastní nowcast (pysteps) + RainViewer (globální dlaždice) · Stanice: Weather Underground · Verdikt: šablona + AI (Gemini) · Ikony: Meteocons (Bas Milius, MIT) · Blesky: Blitzortung.org</footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

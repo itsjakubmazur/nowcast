@@ -1,204 +1,100 @@
-// Navigace sekcí — Teď / Dnes / Týden / Data.
+// Pohledy appky — Teď / Den a týden / Mapa / Proč tomu věřit.
 //
-// DŮLEŽITÉ: navigace nic neskrývá, jen skáče.
+// Redesign 12/2026 (Návrh 4). Dřív byla appka jeden svitek dvaceti panelů
+// a navigace jen skákala; žádný panel se neschovával, protože schovávání
+// bez vidět, že se něco schovává, působilo jako ztráta funkcí. Teď jsou
+// to čtyři pojmenované obrazovky s vlastní otázkou a záložka, na které
+// jsi, je vždy vidět (nahoře na desktopu, dole na mobilu). Přepnutí je
+// výslovné, ne vedlejší účinek rolování, takže se nic neztrácí potichu.
 //
-// První verze sekce FILTROVALA: přepnutí na "Data" schovalo nowcast, předpověď
-// i týden. Vypadalo to elegantně a v testech to procházelo, ale při prvním
-// skutečném použití se ukázalo, proč je to špatně — stačí palcem trefit spodní
-// lištu a z appky zmizí většina obsahu. Nikde není vidět, že se něco skrývá,
-// takže to nevypadá jako filtr, ale jako že appka přišla o funkce. Cena za
-// "míň scrollování" byla nepřijatelná: kdo si toho nevšimne, přijde přesně
-// o data, kvůli kterým appku otevřel.
-//
-// Skok na sekci má stejný užitek — nemusíš rolovat přes všechno — ale nemůže
-// nic ztratit. Všechno zůstává v jednom svitku a navigace jen ukazuje, kde
-// právě jsi, a dovede tě jinam.
+// Stav drží <body data-view="…">; CSS podle něj rozhoduje, co je vidět.
+// Adresa nese pohled v hashi (#tyden), ať jde odkaz sdílet a tlačítko Zpět
+// vrací tam, kde člověk byl.
 
-import { openDayDetail, toggleDayDetail } from "./forecast.js";
-import { locDateStr } from "./utils.js";
+const VIEWS = ["now", "week", "map", "why"];
+const HASH = { now: "ted", week: "tyden", map: "mapa", why: "duvera" };
+const FROM_HASH = Object.fromEntries(Object.entries(HASH).map(([k, v]) => [v, k]));
 
-const SECTIONS = ["now", "today", "week", "data"];
+let _view = "now";
 
-// První panel každé sekce = cíl skoku. Pořadí uvnitř pole je pořadí
-// preference: když první panel zrovna nemá data a je schovaný, skáče se na
-// další v řadě.
-// "Dnes" a "Týden" míří do TÉHOŽ panelu, ale na jiné místo: týden na jeho
-// hlavičku (přehled sedmi řádků), dnešek na rozbalený detail dneška pod
-// prvním řádkem. Po sloučení proužku "Dnes" a meteogramu do detailu dne je
-// tohle jediné, kde hodinová předpověď žije.
-const ANCHORS = {
-  now: ["hero-panel", "precip-panel", "forecast-panel", "storm-impact"],
-  today: ["fc7-detail", "fc7", "aq-panel"],
-  week: ["fc7", "history-panel", "normal-panel"],
-  data: ["blend-card", "models-panel", "push-status"],
-};
+export function currentView() { return _view; }
 
-function visible(el) {
-  return !!el && el.offsetParent !== null && el.getBoundingClientRect().height > 4;
+function buttons() {
+  return [...document.querySelectorAll("#viewnav button[data-view], #tabbar button[data-view]")];
 }
 
-function anchorFor(sec) {
-  for (const id of ANCHORS[sec] || []) {
-    const el = document.getElementById(id);
-    if (visible(el)) return el;
-  }
-  return null;
-}
-
-/**
- * Přepnutí segmentu.
- *
- * Kromě aria-pressed nastavuje --sec-i, podle kterého CSS posouvá jezdec.
- * Index se čte z pořadí tlačítek v DOMu, ne z indexu v SECTIONS: kdyby
- * někdy nějaká sekce v HTML chyběla, jezdec by jinak ukazoval vedle.
- */
-function markActive(sec) {
-  const nav = document.getElementById("secnav");
-  if (!nav) return;
-  const btns = [...nav.querySelectorAll("button[data-sec]")];
-  let i = 0;
-  btns.forEach((b, idx) => {
-    const on = b.dataset.sec === sec;
+function apply(view, { push = false, focus = false } = {}) {
+  if (!VIEWS.includes(view)) view = "now";
+  const changed = view !== _view;
+  _view = view;
+  document.body.dataset.view = view;
+  for (const b of buttons()) {
+    const on = b.dataset.view === view;
     b.setAttribute("aria-pressed", String(on));
-    if (on) i = idx;
-  });
-  nav.style.setProperty("--sec-n", String(btns.length || 1));
-  nav.style.setProperty("--sec-i", String(i));
-}
-
-/**
- * Najdi kontejner, ve kterém cíl skutečně roluje.
- *
- * Na desktopu má appka DVA nezávislé svitky — levou kartu a pravý panel — a
- * na mobilu roluje celá stránka. Skákat natvrdo do levé karty proto nešlo:
- * sedmidenní výhled leží v pravém panelu, takže se nic nepohnulo.
- */
-function scrollerOf(el) {
-  for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
-    const oy = getComputedStyle(n).overflowY;
-    if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 4) return n;
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  return null;
-}
-
-function jumpTo(sec) {
-  // Klepnutí na "Dnes" musí dnešek doopravdy UKÁZAT — když je rozbalený
-  // jiný den, přepni ho, jinak by segment odskočil na cizí neděli.
-  if (sec === "today" && openDayDetail() !== locDateStr()) toggleDayDetail(locDateStr());
-  const el = anchorFor(sec);
-  if (!el) return;
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  const behavior = reduce ? "auto" : "smooth";
-  const scroller = scrollerOf(el);
-  // Navigace sekcí se drží nahoře (sticky), takže cíl musí skončit POD ní.
-  const navH = document.getElementById("secnav")?.offsetHeight || 0;
-  if (scroller) {
-    const top = scroller.scrollTop + el.getBoundingClientRect().top
-      - scroller.getBoundingClientRect().top - navH;
-    scroller.scrollTo({ top: Math.max(0, top), behavior });
-  } else {
-    // Odsazení o výšku topbaru, ať cíl neskončí schovaný pod ním.
-    const headH = document.getElementById("topbar")?.offsetHeight || 56;
-    const y = el.getBoundingClientRect().top + window.scrollY - headH - navH;
-    window.scrollTo({ top: Math.max(0, y), behavior });
+  const nav = document.getElementById("viewnav");
+  if (nav) nav.style.setProperty("--sec-i", String(VIEWS.indexOf(view)));
+  if (push) {
+    const h = "#" + HASH[view];
+    if (location.hash !== h) history.pushState({ view }, "", h);
   }
-}
-
-/**
- * Zvýraznění podle toho, co je právě na obrazovce.
- *
- * Počítá se z pozice kotev, ne přes IntersectionObserver: kotvy se objevují
- * a mizí podle toho, jestli mají data, a observer by se musel při každém
- * překreslení přepojovat. Prosté porovnání souřadnic je tady levnější
- * i spolehlivější.
- */
-let lockUntil = 0;   // po kliknutí drží volbu, dokud doběhne plynulé rolování
-
-function spy() {
-  if (Date.now() < lockUntil) return;
-  // Od redesignu 12/2026 je obsah v jednom svitku i na desktopu (#content),
-  // takže "kde právě jsem" má zase jednu odpověď v každé šířce.
-  const line = window.innerHeight * 0.35;   // "čtecí linka" v horní třetině
-  // Vybírá se podle SKUTEČNÉ pozice kotvy, ne podle pořadí v SECTIONS.
-  // Kotvy "dnes" (detail dne) a "týden" (hlavička panelu) leží v jednom
-  // panelu a v opačném pořadí, než v jakém jsou tlačítka — pořadí v poli
-  // by tady ukazovalo vedle.
-  let current = SECTIONS[0], best = -Infinity;
-  for (const sec of SECTIONS) {
-    const el = anchorFor(sec);
-    if (!el) continue;
-    const top = el.getBoundingClientRect().top;
-    if (top <= line && top > best) { best = top; current = sec; }
+  if (changed) {
+    // Nový pohled začíná nahoře — jinak by Týden zdědil pozici svitku z Teď.
+    document.getElementById("content")?.scrollTo?.({ top: 0 });
+    window.scrollTo({ top: 0 });
+    // Leaflet a Chart.js si měří kontejner; po změně rozvržení musí znovu.
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    window.dispatchEvent(new CustomEvent("nowcast:view", { detail: { view } }));
   }
-  // Na úplném konci svitku se poslední sekce k čtecí lince dostat nemusí.
-  const sc = document.getElementById("content");
-  const atEnd = sc && sc.scrollHeight > sc.clientHeight + 4
-    ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4
-    : window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
-  if (atEnd && (sc?.scrollTop || window.scrollY) > 0) current = SECTIONS[SECTIONS.length - 1];
-  markActive(current);
+  if (focus) document.querySelector(`#viewnav button[data-view="${view}"]`)?.focus();
 }
+
+export function setView(view) { apply(view, { push: true }); }
 
 export function initSections() {
-  const nav = document.getElementById("secnav");
-  if (!nav) return;
-  markActive(SECTIONS[0]);
+  const fromHash = FROM_HASH[(location.hash || "").slice(1)];
+  apply(fromHash || "now");
 
-  nav.addEventListener("click", e => {
-    const btn = e.target.closest("button[data-sec]");
+  const onClick = e => {
+    const btn = e.target.closest("button[data-view]");
     if (!btn) return;
-    lockUntil = Date.now() + 900;
-    markActive(btn.dataset.sec);
-    jumpTo(btn.dataset.sec);
-  });
-
-  nav.addEventListener("keydown", e => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const cur = [...nav.querySelectorAll("button")]
-      .find(b => b.getAttribute("aria-pressed") === "true")?.dataset.sec;
-    const i = SECTIONS.indexOf(cur || SECTIONS[0]);
-    const next = SECTIONS[i + (e.key === "ArrowRight" ? 1 : -1)];
-    if (!next) return;
-    e.preventDefault();
-    lockUntil = Date.now() + 900;
-    markActive(next);
-    jumpTo(next);
-    nav.querySelector(`button[data-sec="${next}"]`)?.focus();
-  });
-
-  // Scroll je hlučný — stačí přepočítat jednou za snímek.
-  let raf = 0;
-  const onScroll = () => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; spy(); });
+    apply(btn.dataset.view, { push: true });
   };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  document.getElementById("content")?.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", onScroll, { passive: true });
-  spy();
+  document.getElementById("viewnav")?.addEventListener("click", onClick);
+  document.getElementById("tabbar")?.addEventListener("click", onClick);
+  // Odkazy uvnitř obsahu ("Den a týden →") — data-goto na čemkoli.
+  document.addEventListener("click", e => {
+    const a = e.target.closest("[data-goto]");
+    if (!a) return;
+    e.preventDefault();
+    apply(a.dataset.goto, { push: true });
+  });
+
+  document.getElementById("viewnav")?.addEventListener("keydown", e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const i = VIEWS.indexOf(_view) + (e.key === "ArrowRight" ? 1 : -1);
+    if (i < 0 || i >= VIEWS.length) return;
+    e.preventDefault();
+    apply(VIEWS[i], { push: true, focus: true });
+  });
+
+  window.addEventListener("popstate", () => {
+    apply(FROM_HASH[(location.hash || "").slice(1)] || "now");
+  });
 }
 
 /**
- * Tečka u sekce, ve které se právě něco děje.
- *
- * Po přechodu na skákání není životně důležitá (nic není schované), ale pořád
- * říká, kam se vyplatí skočit — třeba že dole v Datech hlásí upozornění chybu.
+ * Tečka u záložky, ve které se právě něco děje — třeba že v Teď hrozí
+ * bouřka nebo že v Proč tomu věřit hlásí upozornění chybu.
  */
 export function markSectionAlerts() {
-  const nav = document.getElementById("secnav");
-  if (!nav) return;
-  const flags = { now: false, today: false, week: false, data: false };
-
+  const flags = { now: false, week: false, map: false, why: false };
   const cd = document.getElementById("rain-countdown");
   const impact = document.getElementById("storm-impact");
   flags.now = !!(impact?.classList.contains("show")
     || (cd?.classList.contains("show") && /min|hod/.test(cd.textContent || "")));
-
   const push = document.getElementById("push-status");
-  flags.data = !!(push?.textContent && /nefunguj|chyb|selh/i.test(push.textContent));
-
-  for (const [sec, on] of Object.entries(flags)) {
-    const b = nav.querySelector(`button[data-sec="${sec}"]`);
-    if (b) b.dataset.alert = on ? "1" : "0";
-  }
+  flags.why = !!(push?.textContent && /nefunguj|chyb|selh/i.test(push.textContent));
+  for (const b of buttons()) b.dataset.alert = flags[b.dataset.view] ? "1" : "0";
 }
