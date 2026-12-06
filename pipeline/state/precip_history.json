@@ -1,1 +1,1 @@
-[]
+[{"run_utc": "2026-12-06T07:36:56.868870+00:00", "lead_min": 60, "n": 386, "hits": 0, "misses": 0, "false_alarms": 0, "correct_neg": 386, "sum_pred_mm": 0.17, "sum_obs_mm": 0.0}]
