@@ -1,7 +1,7 @@
 requests
 h5py
 numpy
-pysteps
+pysteps<2  # 2.0 přešlo na xarray API — oflow() už nebere numpy pole
 pyproj
 scipy
 google-genai
