@@ -1534,10 +1534,10 @@ async function main() {
       `přepnutí mapy se propsalo (${before} → ${after.body})`);
     assertTrue(after.stored === "satellite", `volba mapy přežije reload (${after.stored})`);
     assertTrue(after.busy, "nad satelitem se zapne vyšší kontrast radaru (basemap-busy)");
-    await page.selectOption("#set-basemap", "voyager");
+    await page.selectOption("#set-basemap", "canvas");
     await page.waitForTimeout(200);
     const back = await page.evaluate(() => document.body.dataset.basemap);
-    assertTrue(back === "voyager", `návrat na barevnou mapu funguje (${back})`);
+    assertTrue(back === "canvas", `návrat na výchozí mapu funguje (${back})`);
     await page.click("#settings-close");
   }
 

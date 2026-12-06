@@ -602,7 +602,10 @@ async function fetchAiVerdictAttempt(lat, lon, label, radar) {
       return null;
     }
     const data = await r.json();
-    return data.text || null;
+    const text = (data.text || "").trim();
+    // Pojistka i na straně klienta: text, který nekončí větou, je useknutý
+    // (starší worker, cache) — radši šablona než věta uťatá v půlce slova.
+    return /[.!?…)"“”]$/.test(text) ? text : null;
   } catch (e) {
     clearTimeout(timer);
     if (e.name !== "AbortError") console.warn("AI verdikt: fetch selhal", e);
