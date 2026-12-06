@@ -712,8 +712,10 @@ async function main() {
     });
     assertTrue(!/rgba\(0, 0, 0, 0\)|transparent/.test(skin.bg),
       `přepínač má vlastní pozadí (${skin.bg})`);
-    assertTrue(skin.radius >= 12 && skin.h > 24 && skin.w > 160,
-      `přepínač má tvar pilulky (r=${skin.radius}, ${Math.round(skin.w)}×${Math.round(skin.h)})`);
+    // Od redesignu 12/2026 je přepínač segmentový pruh přes celou šířku
+    // sloupce (žádná plovoucí pilulka) — hlídá se, že je to opravdu pruh.
+    assertTrue(skin.h > 24 && skin.w > 160,
+      `přepínač je souvislý pruh (${Math.round(skin.w)}×${Math.round(skin.h)})`);
 
     // Jezdec: --sec-i musí sedět na pořadí aktivního tlačítka.
     for (const [sec, idx] of [["now", 0], ["today", 1], ["week", 2], ["data", 3]]) {
@@ -723,18 +725,25 @@ async function main() {
       assertTrue(Number(i) === idx, `jezdec stojí na sekci ${sec} (--sec-i=${i})`);
     }
 
-    // Na mobilu je z přepínače spodní lišta — musí být přilepená k oknu
-    // a nesmí ležet přes obsah karty.
+    // Na mobilu se přepínač po odrolování k obsahu přilepí pod hlavičku
+    // (redesign 12/2026: mapa a časový pás nahoře, obsah pod nimi).
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    // Doprostřed obsahu — na úplném konci by lištu odtlačila patička.
+    await page.evaluate(() => {
+      const c = document.getElementById("content").getBoundingClientRect();
+      window.scrollTo(0, window.scrollY + c.top + Math.min(1200, c.height / 2));
+    });
     await page.waitForTimeout(300);
     const mob = await page.evaluate(() => {
       const r = document.getElementById("secnav").getBoundingClientRect();
       const s = getComputedStyle(document.getElementById("secnav"));
-      return { bottomGap: window.innerHeight - r.bottom, left: r.left,
+      const head = document.getElementById("topbar").getBoundingClientRect();
+      return { topGap: r.top - head.bottom, left: r.left,
                width: r.width, pos: s.position, vw: window.innerWidth };
     });
-    assertTrue(mob.pos === "fixed" && mob.bottomGap >= 0 && mob.bottomGap < 60,
-      `na mobilu je přepínač přilepený dole (${Math.round(mob.bottomGap)} px nad hranou)`);
+    assertTrue(mob.pos === "sticky" && Math.abs(mob.topGap) <= 2,
+      `na mobilu je přepínač přilepený pod hlavičkou (${Math.round(mob.topGap)} px pod ní)`);
     assertTrue(mob.width > mob.vw * 0.8,
       `spodní lišta jde přes celou šířku (${Math.round(mob.width)} z ${mob.vw} px)`);
 
@@ -768,6 +777,8 @@ async function main() {
 
     // Na desktopu lišta visí NAD kartou, ne přes ni.
     const stack = await page.evaluate(() => {
+      const sc = document.getElementById("content");
+      if (sc) sc.scrollTop = 0;
       const n = document.getElementById("secnav").getBoundingClientRect();
       const c = document.getElementById("left-card").getBoundingClientRect();
       return { navBottom: n.bottom, cardTop: c.top };
@@ -794,7 +805,8 @@ async function main() {
       return out;
     });
     assertTrue(heads.length >= 4, `hlavičky panelů se našly (${heads.length})`);
-    const odd = heads.filter(h => h.up !== "uppercase" || h.size !== heads[0].size
+    // Redesign 12/2026: větné písmo, žádné verzálky s prostrkáním.
+    const odd = heads.filter(h => h.up === "uppercase" || h.size !== heads[0].size
                                   || h.c !== heads[0].c);
     assertTrue(odd.length === 0,
       `všechny hlavičky panelů mají stejný zápis (výjimky: ${odd.map(o => o.t).join(", ") || "0"})`);
@@ -853,20 +865,21 @@ async function main() {
         if (el.scrollWidth > el.clientWidth + 1) clipped.push(el.textContent.trim().slice(0, 24));
       }
       // Ovzduší a pyl musí mluvit stejnou gramatikou jako vítr nebo tlak:
-      // popisek verzálkami a jednotka menší než hodnota.
+      // popisek stejným písmem (větné, ne verzálky) a jednotka menší než hodnota.
       const l = document.querySelector(".aq-item-label");
       const u = document.querySelector(".aq-item-val .u");
       const ls = l ? getComputedStyle(l) : null;
       return {
         clipped,
-        aqUpper: ls?.textTransform === "uppercase",
+        aqUpper: !!ls && ls.textTransform !== "uppercase"
+          && ls.fontSize === getComputedStyle(document.querySelector(".tile-l") || l).fontSize,
         aqUnitSmaller: !!u && parseFloat(getComputedStyle(u).fontSize)
                             < parseFloat(getComputedStyle(u.parentElement).fontSize),
       };
     });
     assertTrue(tiles.clipped.length === 0,
       `žádný text v dlaždici není uříznutý (${tiles.clipped.slice(0, 3).join(" | ") || "0"})`);
-    assertTrue(tiles.aqUpper, "dlaždice ovzduší mají popisek verzálkami jako ostatní");
+    assertTrue(tiles.aqUpper, "dlaždice ovzduší mají popisek stejným písmem jako ostatní");
     assertTrue(tiles.aqUnitSmaller, "jednotka je menší než hodnota i v dlaždicích ovzduší");
   }
 
@@ -939,10 +952,13 @@ async function main() {
         el.classList.remove("clear", "imminent");
         el.classList.add("show", cls);
         const c = getComputedStyle(el);
+        const bg = (c.backgroundColor.match(/[\d.]+/g) || []).map(Number);
         return { r: parseFloat(c.borderRadius), pl: parseFloat(c.paddingLeft),
-                 pr: parseFloat(c.paddingRight) };
+                 pr: parseFloat(c.paddingRight), flat: (bg[3] ?? 1) < 0.04 };
       }, st);
-      assertTrue(geo.r >= 12 && geo.pl > 4 && geo.pr > 4,
+      // Buď žádná plocha (redesign 12/2026: odpočet je titulek, ne krabice),
+      // nebo plocha i s tvarem a odsazením.
+      assertTrue(geo.flat || (geo.r >= 12 && geo.pl > 4 && geo.pr > 4),
         `odpočet ve stavu ${st} je zaoblený a odsazený (r=${geo.r}, p=${geo.pl}/${geo.pr})`);
     }
 
@@ -964,6 +980,9 @@ async function main() {
           if (pc.overflow === "hidden" && parseFloat(pc.borderRadius) > 0) { clipped = true; break; }
         }
         if (clipped) continue;
+        // Noční stínování hodinových sloupců je datová vrstva, ne plocha:
+        // sousední noční hodiny musí navazovat bez zubů.
+        if (el.classList.contains("fc7d-night")) continue;
         bad.push(el.id || el.className || el.tagName);
       }
       return [...new Set(bad)];
@@ -1122,7 +1141,8 @@ async function main() {
       const ctrlS = ctrl ? getComputedStyle(ctrl) : null;
       const opaque = v => !!v && !/rgba\(0, 0, 0, 0\)|transparent/.test(v);
       return {
-        trackHasGlass: opaque(selS.backgroundColor) && selS.backdropFilter !== "none",
+        // Od redesignu 12/2026 bez skla: stačí, že dráha má jednu krycí plochu.
+        trackHasGlass: opaque(selS.backgroundColor),
         optionBare: !opaque(getComputedStyle(opt).backgroundColor)
                     && getComputedStyle(opt).boxShadow === "none",
         activeFilled: opaque(getComputedStyle(act).backgroundColor),
@@ -1131,7 +1151,7 @@ async function main() {
       };
     });
     assertTrue(shapes.trackHasGlass,
-      "výběr veličiny je JEDNA spojitá dráha se společným sklem");
+      "výběr veličiny je JEDNA spojitá dráha se společnou plochou");
     assertTrue(shapes.optionBare,
       "jednotlivé volby v dráze nemají vlastní sklo (jinak vypadají jako vypínače)");
     assertTrue(shapes.activeFilled,
@@ -1721,8 +1741,11 @@ async function main() {
       null, { timeout: 8000 });
     await pageM.waitForTimeout(200);
     const after = await w();
-    const btnText = await pageM.evaluate(() =>
-      document.getElementById("btn-refresh").textContent.trim());
+    const btnText = await pageM.evaluate(() => {
+      const b = document.getElementById("btn-refresh");
+      // Redesign 12/2026: ikona je SVG, ne znak "↺".
+      return b.querySelector("svg") ? "↺" : b.textContent.trim();
+    });
     assertTrue(after >= before - 1,
       `vyhledávací pole po obnově nezúžilo (${Math.round(before)} → ${Math.round(after)} px)`);
     assertTrue(after > 90, `vyhledávací pole má použitelnou šířku (${Math.round(after)} px)`);
@@ -1749,7 +1772,12 @@ async function main() {
         accInNow: !!document.querySelector("#left-card #accuracy-line, #left-card #verif-panel"),
         testPushInNow: !!document.querySelector("#left-card #btn-test-push, #left-card #btn-embed"),
         selectorHidden: getComputedStyle(document.getElementById("layer-selector")).display === "none",
-        tbIsTop: parseFloat(before.bottom) < 0 && /100% - 10px/.test(before.backgroundImage),
+        // Redesign 12/2026: lišta má plné krycí pozadí místo clony s přechodem.
+        tbIsTop: (() => {
+          const bg = getComputedStyle(document.getElementById("topbar")).backgroundColor;
+          const p = (bg.match(/[\d.]+/g) || []).map(Number);
+          return p.length >= 3 && (p[3] ?? 1) > 0.95;
+        })(),
       };
     });
     assertTrue(r.heroAbovePrecip, "hlava s teplotou stojí nad kartou srážek");
@@ -1758,7 +1786,7 @@ async function main() {
     assertTrue(!r.accInNow, "statistika přesnosti není v sekci Teď, ale v Datech");
     assertTrue(!r.testPushInNow, "zkušební upozornění a Embed nejsou mezi akcemi k místu");
     assertTrue(r.selectorHidden, "výběr veličiny u stanic je na mobilu schovaný pod tlačítkem Vrstvy");
-    assertTrue(r.tbIsTop, "spodní hrana horní lišty je krytá clonou, obsah pod ní neprosvítá");
+    assertTrue(r.tbIsTop, "horní lišta je krycí, obsah pod ní neprosvítá");
 
     await pageM.click("#btn-layer-sheet");
     await pageM.waitForTimeout(150);

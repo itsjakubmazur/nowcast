@@ -2,9 +2,7 @@ import { state, RADAR_STALE_MIN, PLAY } from "./state.js";
 import { setRadarFrameUrl, setRadarOpacityBoth } from "./map.js";
 import { haversine, bearing, num, esc } from "./utils.js";
 import { uiIcon } from "./uiicons.js";
-import { isDarkTheme } from "./theme.js";
 import { showToast } from "./toast.js";
-import { gc } from "./palette.js";
 
 const RAINVIEWER_API = "https://api.rainviewer.com/public/weather-maps.json";
 
@@ -517,48 +515,50 @@ function _drawRainSparkCanvas(ptId, wrap, canvas) {
   });
 
   const hasRain = vals.some(v => v > 0);
-  const maxVal = Math.max(...vals, 1);
+  const maxVal = Math.max(...vals, 2);
 
-  canvas.width = wrap.clientWidth || canvas.offsetWidth || 400;
-  canvas.height = 44;
-  const W = canvas.width, H = canvas.height;
+  // Ostré na retině: kreslí se v pixelech zařízení, ne CSS.
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const Wc = wrap.clientWidth || canvas.offsetWidth || 400;
+  const Hc = wrap.clientHeight || 40;
+  canvas.width = Math.round(Wc * dpr);
+  canvas.height = Math.round(Hc * dpr);
+  canvas.style.width = Wc + "px";
+  canvas.style.height = Hc + "px";
   const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, W, H);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, Wc, Hc);
 
-  const bw = W / n;
-  ctx.fillStyle = isDarkTheme() ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)";
-  ctx.fillRect(0, 0, (t0idx + 1) * bw, H);
+  // Sloupce sedí přesně pod polohami jezdce #timeline: jezdec má průměr
+  // 18 px, takže jeho střed běží od 9 px do šířky − 9 px.
+  const pad = 9;
+  const x = i => pad + (n <= 1 ? 0 : i / (n - 1)) * (Wc - 2 * pad);
+  const step = n > 1 ? x(1) - x(0) : 8;
+  const cs = getComputedStyle(document.documentElement);
+  const tok = (k, fb) => cs.getPropertyValue(k).trim() || fb;
 
-  ctx.strokeStyle = isDarkTheme() ? "#374151" : "#e5e7eb";
-  ctx.lineWidth = 1;
-  ctx.setLineDash([]);
-  ctx.beginPath(); ctx.moveTo(0, H - 1); ctx.lineTo(W, H - 1); ctx.stroke();
+  // Minulost (pozorování) je podložená, budoucnost (dopočet) ne.
+  ctx.fillStyle = tok("--night", "rgba(0,0,0,.18)");
+  ctx.fillRect(0, 0, x(t0idx), Hc);
 
+  ctx.fillStyle = tok("--line", "rgba(230,235,240,.08)");
+  ctx.fillRect(pad, Hc - 1, Wc - 2 * pad, 1);
+
+  ctx.fillStyle = tok("--rain", "#6cb6e8");
   vals.forEach((v, i) => {
     if (v <= 0) return;
-    const barH = Math.max(3, (v / maxVal) * (H - 6));
-    const t = Math.min(v / 15, 1);
-    const r = Math.round(59 + t * (239 - 59));
-    const g = Math.round(130 + t * (68 - 130));
-    const b = Math.round(246 + t * (68 - 246));
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(i * bw + 1, H - barH - 1, Math.max(bw - 2, 1), barH);
+    const bh = Math.max(2, (v / maxVal) * (Hc - 14));
+    const bw = Math.max(2, step * 0.62);
+    ctx.globalAlpha = i <= t0idx ? 0.75 : 1;
+    ctx.fillRect(x(i) - bw / 2, Hc - 1 - bh, bw, bh);
   });
+  ctx.globalAlpha = 1;
 
-  const t0x = (t0idx + 0.5) * bw;
-  ctx.strokeStyle = "rgba(245,158,11,0.9)";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([3, 3]);
-  ctx.beginPath(); ctx.moveTo(t0x, 0); ctx.lineTo(t0x, H); ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.fillStyle = gc("neutral");
-  ctx.font = "11px system-ui";
+  ctx.fillStyle = tok("--muted", "#7f8a96");
+  ctx.font = "11px 'Geist Mono', ui-monospace, monospace";
   ctx.textAlign = "right";
-  ctx.fillText(hasRain ? `max ${num(Math.max(...vals))} mm/h` : "žádné srážky", W - 4, 12);
-  ctx.textAlign = "left";
-  ctx.fillText("hist", 3, 12);
-  ctx.fillText("nowcast →", t0x + 4, 12);
+  ctx.textBaseline = "top";
+  ctx.fillText(hasRain ? `nejvíc ${num(Math.max(...vals))} mm/h` : "sucho", Wc - pad, 1);
 }
 
 // ── Výška fixed panelů → CSS vars, ať se navzájem nikdy nepřekrývají (viz

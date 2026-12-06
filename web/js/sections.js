@@ -90,13 +90,16 @@ function jumpTo(sec) {
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const behavior = reduce ? "auto" : "smooth";
   const scroller = scrollerOf(el);
+  // Navigace sekcí se drží nahoře (sticky), takže cíl musí skončit POD ní.
+  const navH = document.getElementById("secnav")?.offsetHeight || 0;
   if (scroller) {
     const top = scroller.scrollTop + el.getBoundingClientRect().top
-      - scroller.getBoundingClientRect().top - 8;
+      - scroller.getBoundingClientRect().top - navH;
     scroller.scrollTo({ top: Math.max(0, top), behavior });
   } else {
     // Odsazení o výšku topbaru, ať cíl neskončí schovaný pod ním.
-    const y = el.getBoundingClientRect().top + window.scrollY - 64;
+    const headH = document.getElementById("topbar")?.offsetHeight || 56;
+    const y = el.getBoundingClientRect().top + window.scrollY - headH - navH;
     window.scrollTo({ top: Math.max(0, y), behavior });
   }
 }
@@ -109,12 +112,12 @@ function jumpTo(sec) {
  * překreslení přepojovat. Prosté porovnání souřadnic je tady levnější
  * i spolehlivější.
  */
+let lockUntil = 0;   // po kliknutí drží volbu, dokud doběhne plynulé rolování
+
 function spy() {
-  // JEN na mobilu. Na desktopu jsou dva nezávislé svitky vedle sebe, takže
-  // "kde právě jsem" nemá jednu odpověď — čtecí linka přes celé okno by
-  // porovnávala souřadnice z různých kontejnerů a skákala by náhodně.
-  // Ve dvou sloupcích je stejně vidět obojí naráz, takže se ptát nemusíme.
-  if (!window.matchMedia?.("(max-width: 768px)")?.matches) return;
+  if (Date.now() < lockUntil) return;
+  // Od redesignu 12/2026 je obsah v jednom svitku i na desktopu (#content),
+  // takže "kde právě jsem" má zase jednu odpověď v každé šířce.
   const line = window.innerHeight * 0.35;   // "čtecí linka" v horní třetině
   // Vybírá se podle SKUTEČNÉ pozice kotvy, ne podle pořadí v SECTIONS.
   // Kotvy "dnes" (detail dne) a "týden" (hlavička panelu) leží v jednom
@@ -127,6 +130,12 @@ function spy() {
     const top = el.getBoundingClientRect().top;
     if (top <= line && top > best) { best = top; current = sec; }
   }
+  // Na úplném konci svitku se poslední sekce k čtecí lince dostat nemusí.
+  const sc = document.getElementById("content");
+  const atEnd = sc && sc.scrollHeight > sc.clientHeight + 4
+    ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4
+    : window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+  if (atEnd && (sc?.scrollTop || window.scrollY) > 0) current = SECTIONS[SECTIONS.length - 1];
   markActive(current);
 }
 
@@ -138,6 +147,7 @@ export function initSections() {
   nav.addEventListener("click", e => {
     const btn = e.target.closest("button[data-sec]");
     if (!btn) return;
+    lockUntil = Date.now() + 900;
     markActive(btn.dataset.sec);
     jumpTo(btn.dataset.sec);
   });
@@ -150,6 +160,7 @@ export function initSections() {
     const next = SECTIONS[i + (e.key === "ArrowRight" ? 1 : -1)];
     if (!next) return;
     e.preventDefault();
+    lockUntil = Date.now() + 900;
     markActive(next);
     jumpTo(next);
     nav.querySelector(`button[data-sec="${next}"]`)?.focus();
@@ -162,8 +173,7 @@ export function initSections() {
     raf = requestAnimationFrame(() => { raf = 0; spy(); });
   };
   window.addEventListener("scroll", onScroll, { passive: true });
-  document.getElementById("left-card")?.addEventListener("scroll", onScroll, { passive: true });
-  document.getElementById("right-panel")?.addEventListener("scroll", onScroll, { passive: true });
+  document.getElementById("content")?.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll, { passive: true });
   spy();
 }
