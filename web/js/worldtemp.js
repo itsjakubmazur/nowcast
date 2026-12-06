@@ -105,7 +105,7 @@ export async function renderWorldTemps() {
     const w = Math.max(34, text.length * 8 + 8);
     const icon = L.divIcon({
       className: "",
-      html: `<div class="temp-label-marker wt-label" style="background:${chmiMarkerColor("temp", s.temp)};width:${w}px">${esc(text)}</div>`,
+      html: `<div class="temp-label-marker wt-label" style="--tc:${chmiMarkerColor("temp", s.temp)};width:${w}px">${esc(text)}</div>`,
       iconSize: [w, 18],
       iconAnchor: [w / 2, 9],
     });

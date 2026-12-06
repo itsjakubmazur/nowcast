@@ -1090,6 +1090,13 @@ export async function addModelSpread(lat, lon, fc) {
     // mezitím mohl uživatel přepnout místo — fc už by nebylo aktuální
     if (_fc !== fc) return;
     _spread = new Map(times.map((t, i) => [t, { ec: ec[i] ?? null, gf: gf[i] ?? null, ic: ic[i] ?? null }]));
+    // Rozptyl modelů i pro časový pás (strip.js) — jako rozpětí min…max
+    // přes tři modely, ne směrodatná odchylka: tři čísla nejsou statistika.
+    fc.spread = times.map((t, i) => {
+      const v = [ec[i], gf[i], ic[i]].filter(x => x != null);
+      return v.length >= 2 ? { iso: t, lo: Math.min(...v), hi: Math.max(...v) } : null;
+    }).filter(Boolean);
+    window.dispatchEvent(new CustomEvent("nowcast:spread"));
     if (_dayMode === "overview") redrawOpenDay();
   } catch { /* nejistota je bonus — bez ní graf funguje dál */ }
 }

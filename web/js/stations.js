@@ -403,7 +403,7 @@ export function renderChmiMarkers() {
 
     const icon = L.divIcon({
       className: "",
-      html: `<div class="temp-label-marker" style="background:${color};width:${w}px">${esc(text)}</div>`,
+      html: `<div class="temp-label-marker" style="--tc:${color};width:${w}px">${esc(text)}</div>`,
       iconSize: [w, 20],
       iconAnchor: [w / 2, 10],
     });

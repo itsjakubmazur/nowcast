@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v15";
+const CACHE_VERSION = "v16";
 const STATIC_CACHE = `nowcast-static-${CACHE_VERSION}`;
 const DATA_CACHE = `nowcast-data-${CACHE_VERSION}`;
 
@@ -58,7 +58,11 @@ const STATIC_ASSETS = [
   "./js/palette.js",
   "./js/rail.js",
   "./js/togglestate.js",
-  "./fonts/Figtree.woff2",
+  "./js/strip.js",
+  "./fonts/Geist-latin.woff2",
+  "./fonts/Geist-latin-ext.woff2",
+  "./fonts/GeistMono-latin.woff2",
+  "./fonts/GeistMono-latin-ext.woff2",
   "./icon.svg",
   "./icons/icon-192.png",
   "./manifest.json",

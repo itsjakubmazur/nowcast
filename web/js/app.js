@@ -50,6 +50,7 @@ import { initWorldTemps, renderWorldTemps } from "./worldtemp.js";
 import { esc, num } from "./utils.js";
 import { initUiIcons } from "./uiicons.js";
 import { initSections, markSectionAlerts } from "./sections.js";
+import { initStrip, renderStrip } from "./strip.js";
 import { initRail } from "./rail.js";
 import { initToggleState } from "./togglestate.js";
 import { initLayerRail, showLayerRail } from "./layers.js";
@@ -159,6 +160,7 @@ async function loadForecast(lat, lon, label) {
     renderDayHeadline(fc);
     renderFcNow(fc, minutely);
     renderFc7(data, label, fc);
+    try { renderStrip(fc, data); } catch (e) { console.error("strip:", e); }
     renderLocationVerdict(fc, lat, lon, label);
     fetchAndRenderAQ(lat, lon);
     // v2.0 doplňky — každý panel se sám schová, když pro něj nejsou data
@@ -528,7 +530,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   initEmbedMode();
   initUiIcons();   // emoji v tlačítkách → jednotná SVG ikonografie
   initSections();   // Teď / Dnes / Týden / Data — dělí dvacet panelů na čtyři pohledy
-  initRail();       // ve středních šířkách sloučí pravý panel do levé lišty
+  initRail();       // bouřkový banner nahoru (mobil)
+  initStrip();      // časový pás: radar / 2 dny / týden
   initToggleState();// .active → aria-pressed / aria-checked, jeden vlastník
   initLayerRail();  // panel vrstev: zdroje, průhlednost, zrcadlení stavu
 
