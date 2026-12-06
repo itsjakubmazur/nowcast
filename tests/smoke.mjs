@@ -592,11 +592,24 @@ async function main() {
       state.ACCURACY = { ...keep, leadtime_10min: l, leadtime_20min: l, leadtime_30min: l };
       renderAccuracyLine();
       const t = document.getElementById("accuracy-line").textContent;
+      // Historie kratší než okno: text nesmí tvrdit "za 30 dní". A měření
+      // přes celé Česko (cz_*) má přednost před bodem v Praze.
+      const wet = { ...l, hits: 40, misses: 10, false_alarms: 15, observed_wet: 50, csi_pct: 61.5 };
+      state.ACCURACY = { ...keep, leadtime_10min: l, leadtime_20min: l, leadtime_30min: l,
+        first_run_utc: new Date(Date.now() - 3600000).toISOString(),
+        first_cz_run_utc: new Date(Date.now() - 3600000).toISOString(),
+        cz_leadtime_10min: wet, cz_leadtime_20min: wet, cz_leadtime_30min: wet };
+      renderAccuracyLine();
+      const kratka = document.getElementById("accuracy-line").textContent;
       state.ACCURACY = keep; renderAccuracyLine();
-      return t;
+      return { t, kratka };
     });
-    assertTrue(/nelze poctivě změřit/.test(dry) && !/100\s?%/.test(dry),
-      `za sucha appka přizná, že přesnost není co měřit (${dry.trim().slice(0, 80)}…)`);
+    assertTrue(!/30 dní/.test(dry.kratka) && /od (dnešních|včerejších)/.test(dry.kratka),
+      `přesnost přizná, odkdy doopravdy měří (${dry.kratka.trim().slice(0, 90)}…)`);
+    assertTrue(/nad Českem/.test(dry.kratka) && /62\s?%/.test(dry.kratka),
+      `měření přes celé Česko má přednost před bodem v Praze (${dry.kratka.trim().slice(0, 90)}…)`);
+    assertTrue(/nemáme z čeho spočítat/.test(dry.t) && !/100\s?%/.test(dry.t),
+      `za sucha appka přizná, že přesnost není co měřit (${dry.t.trim().slice(0, 80)}…)`);
   }
 
   // ── Předpověď: JEDEN panel (týden + rozbalený detail dne) ────────────────
