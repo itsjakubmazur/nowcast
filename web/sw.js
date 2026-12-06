@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v14";
+const CACHE_VERSION = "v15";
 const STATIC_CACHE = `nowcast-static-${CACHE_VERSION}`;
 const DATA_CACHE = `nowcast-data-${CACHE_VERSION}`;
 
@@ -50,6 +50,14 @@ const STATIC_ASSETS = [
   "./js/worldtemp.js",
   "./js/aurora.js",
   "./js/layers.js",
+  // Moduly přidané v srpnu a prosinci 2026, které v seznamu chyběly —
+  // offline by se app zastavila na prvním importu kteréhokoli z nich.
+  "./js/declutter.js",
+  "./js/emptystate.js",
+  "./js/modal.js",
+  "./js/palette.js",
+  "./js/rail.js",
+  "./js/togglestate.js",
   "./fonts/Figtree.woff2",
   "./icon.svg",
   "./icons/icon-192.png",

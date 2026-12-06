@@ -116,6 +116,40 @@ Poslední aktualizace: 2026-08-09 (běh uzavřen na BRÁNĚ E)
       Otevřené zbytky viz „Otevřené otázky" — hlavní je proužek hodin
       v rozbaleném dni na 4,32:1, který drží Accessibility na 3 místo 4.
 
+## Běh 2026-12-06 — redesign sekce Teď na mobilu
+
+Spuštěno nad skutečnými screenshoty z iPhonu (světlý motiv, mlha v Brně)
+a nad lokálním náhledem 390×844 s živými daty z Pages. Rozsah schválen
+vlastníkem bez bran („pracuj na všem").
+
+Nálezy a co se s nimi stalo:
+
+| Nález | Oprava |
+|---|---|
+| Mapa bez podkladu — CARTO vrací „API KEY REQUIRED" | Esri Canvas + popisky nad radarem (`map.js`) |
+| AI text useknutý v půlce slova | worker skládá všechny části a odmítá ne-STOP; klient nezobrazí text bez konce věty |
+| „Mlha" se sluníčkem v kartě srážek i u teploty | hlava nad kartou srážek; karta srážek jen o srážkách, za sucha bez ikony |
+| „Kluzké povrchy" 3× (pruh přes mapu, pod teplotou, fixní přes obsah) | jeden pruh v toku nad hlavou; badge pod teplotou zrušen |
+| Text prosvítá pod horní lištou | plná clona až k hraně lišty |
+| Čtyři řádky ovládání mapy nad obsahem | výběr veličiny a legenda pod tlačítkem Vrstvy |
+| Přesnost „100 %" za sucha jako úspěch | CSI na srážkách z kontingence (`verify.py`), za sucha věta; přesun do Dat |
+| Šest akčních tlačítek přes celou šířku | mřížka 2×2; zkušební push a Embed do Dat |
+| Gradientní teplota, jiskřička „AI METEOROLOG" | plná barva, tichý popisek |
+| „-5–-2 °C", „Prognóza: 6. 12. 2026 14:21:35" | „24 h: −5 až −2 °C", „Radarový nowcast spočítán v 14:21" |
+| Sluníčko v 17–20 h v prosinci | den/noc podle skutečného východu a západu |
+| Štítky stanic přes sebe a pod špendlíkem | `declutter.js` |
+| Šest modulů chybělo v precache SW | doplněno, cache v15 |
+
+Otevřené:
+
+- Popisky Esri Canvas jsou pro regiony anglicky („SOUTH MORAVIAN REGION").
+  Obce mají místní názvy. Česká alternativa bez klíče a bez vektorové
+  knihovny zatím není.
+- Kontingence v `accuracy.json` se naplní až s novými běhy pipeline; do té
+  doby web ukazuje MAE a větu, že úspěšnost na srážkách se teprve počítá.
+- Verzálkové hlavičky panelů (Label role) jsou systémová volba hlídaná
+  testem; nechány beze změny.
+
 ## Co je hotové (opravy z kroků 4 a 5)
 
 Všech 21 nálezů z kritiky i auditu je opravených a pushnutých. Šest commitů:

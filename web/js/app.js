@@ -2,6 +2,7 @@ import { state, PLAY, AUTO_REFRESH_MS } from "./state.js";
 import { initTheme } from "./theme.js";
 import { showToast, initToastClose } from "./toast.js";
 import { initMap, createBaseTileLayer } from "./map.js";
+import { initDeclutter } from "./declutter.js";
 import {
   preloadFrames, showFrame, stepFrame, togglePlay, setOpacity,
   toggleGlobalMode, toggleSatellite, toggleWindLayer, applyManifestUI,
@@ -614,6 +615,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btn-hydro")?.addEventListener("click", toggleHydro);
   initAccumButton();
   initWorldTemps();   // teploty ze stanic — zapnuté nativně, tlačítko je skrývá
+  initDeclutter();    // štítky obou vrstev a špendlík místa se nepřekrývají
   setInterval(() => { refreshAll(); checkRainNotifications(); }, AUTO_REFRESH_MS);
   initWakeRefresh();  // po probuzení karty/appky se data dotáhnou hned
 

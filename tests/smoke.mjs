@@ -1730,6 +1730,44 @@ async function main() {
       `tlačítko obnovy zůstalo ikonou, nezměnilo se v text ("${btnText}")`);
   }
 
+  // ── Redesign Teď (12/2026): pořadí, jedna věc jednou, lišta nic nekryje ──
+  {
+    const r = await pageM.evaluate(() => {
+      const top = id => document.getElementById(id)?.getBoundingClientRect().top ?? null;
+      const alert = document.getElementById("alert-bar");
+      const as = getComputedStyle(alert);
+      // Topbar: clona musí sahat přes dolní hranu lišty (plná až k ní,
+      // přechod až pod ní). Pseudo-element nejde trefit elementFromPoint,
+      // proto se čte jeho spodní přesah.
+      const before = getComputedStyle(document.getElementById("topbar"), "::before");
+      return {
+        heroAbovePrecip: top("hero-panel") != null && top("precip-panel") != null
+          && top("hero-panel") < top("precip-panel"),
+        alertPos: as.position,
+        heroIcon: !!document.getElementById("fc-hero-icon"),
+        rainBadge: !!document.getElementById("rain-badge-wrap"),
+        accInNow: !!document.querySelector("#left-card #accuracy-line, #left-card #verif-panel"),
+        testPushInNow: !!document.querySelector("#left-card #btn-test-push, #left-card #btn-embed"),
+        selectorHidden: getComputedStyle(document.getElementById("layer-selector")).display === "none",
+        tbIsTop: parseFloat(before.bottom) < 0 && /100% - 10px/.test(before.backgroundImage),
+      };
+    });
+    assertTrue(r.heroAbovePrecip, "hlava s teplotou stojí nad kartou srážek");
+    assertTrue(r.alertPos !== "fixed", `výstraha na mobilu neplave přes obsah (position: ${r.alertPos})`);
+    assertTrue(!r.heroIcon && !r.rainBadge, "pod teplotou není velká ikona ani druhý štítek o srážkách");
+    assertTrue(!r.accInNow, "statistika přesnosti není v sekci Teď, ale v Datech");
+    assertTrue(!r.testPushInNow, "zkušební upozornění a Embed nejsou mezi akcemi k místu");
+    assertTrue(r.selectorHidden, "výběr veličiny u stanic je na mobilu schovaný pod tlačítkem Vrstvy");
+    assertTrue(r.tbIsTop, "spodní hrana horní lišty je krytá clonou, obsah pod ní neprosvítá");
+
+    await pageM.click("#btn-layer-sheet");
+    await pageM.waitForTimeout(150);
+    const open = await pageM.evaluate(() =>
+      getComputedStyle(document.getElementById("layer-selector")).display !== "none");
+    assertTrue(open, "tlačítko Vrstvy odkryje výběr veličiny u stanic");
+    await pageM.click("#btn-layer-sheet");
+  }
+
   assertTrue(errorsM.length === 0, `žádné JS chyby na mobilní šířce (nalezeno ${errorsM.length})`);
   await mobile.close();
 

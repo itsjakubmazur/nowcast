@@ -415,7 +415,7 @@ function dayMetaLine(dateStr, hodiny) {
   const temps = hodiny.map(h => h.tempRaw).filter(v => v != null);
   if (temps.length) {
     const lo = Math.round(Math.min(...temps)), hi = Math.round(Math.max(...temps));
-    bits.push(lo === hi ? `${hi} °C` : `${lo}–${hi} °C`);
+    bits.push(lo === hi ? `${tminus(hi)} °C` : `${tminus(lo)} až ${tminus(hi)} °C`);
   }
   const sum = hodiny.reduce((a, h) => a + (h.precip || 0), 0);
   const prob = Math.max(0, ...hodiny.map(h => h.prob || 0));
@@ -923,9 +923,9 @@ export function renderFc7(data, label, fc) {
       <div class="fc7-day-name">${esc(dayName)}</div>
       <div class="fc7-day-date">${esc(dayDate)}</div>
       <div class="fc7-day-icon">${wcIconSvg(wc)}</div>
-      <div class="fc7-day-temp">${tmin != null ? Math.round(tmin) + "°" : "—"}</div>
+      <div class="fc7-day-temp">${tmin != null ? tminus(Math.round(tmin)) + "°" : "—"}</div>
       <div class="fc7-range"><i></i></div>
-      <div class="fc7-day-tmax">${tmax != null ? Math.round(tmax) + "°" : "—"}</div>
+      <div class="fc7-day-tmax">${tmax != null ? tminus(Math.round(tmax)) + "°" : "—"}</div>
       <div class="fc7-day-sub">${precStr}${probStr || gustStr || uvStr}</div>`;
     grid.appendChild(day);
   });

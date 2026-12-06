@@ -125,10 +125,11 @@ přiřazený jev a mimo něj se nepoužívá.
   prší.
 
 ### Secondary
-- **Teplotní jantár** (`#FFB340`) → **Teplotní oheň** (`#FF6B2C`): gradient
-  135°, vyhrazený teplotě. Nese hlavní číslo v hlavičce a teplotní pruhy
-  v týdnu. Chladná teplota gradient vymění za modrofialový (`#7DC4F0` →
-  `#38bdf8` → `#818cf8`), takže teplo a chlad jsou rozeznatelné bez čtení.
+- **Teplotní jantár** (`#FFB340`) → **Teplotní oheň** (`#FF6B2C`): vyhrazené
+  teplotě. Nesou teplotní pruhy v týdnu a štítky stanic. Hlavní číslo
+  v hlavičce **už gradient nenese** (12/2026): sází se plnou barvou textu,
+  protože gradientní výplň byla dekorace — teplo a chlad říká číslo samo
+  a čitelnost největšího čísla nesmí záviset na tom, jak dopadne přechod.
 
 ### Tertiary
 - **Suchá zeleň** (`#30D158`): bezpečí a sucho — doporučené okno beze srážek,
@@ -192,9 +193,11 @@ velikostí, ne střídání rodin — což je přesně to, co drží hustý př�
 displej pohromadě.
 
 ### Hierarchy
-- **Display** (800, `3.2rem`, line-height 0.95, letter-spacing −0.045em): teplota
-  v hlavičce. Jediné číslo, které smí křičet, a jediné místo s gradientovou
-  výplní textu.
+- **Display** (800, `3.2rem` × 1,15, line-height 0.9, letter-spacing −0.05em):
+  teplota v hlavičce. Jediné číslo, které smí křičet. Plná barva textu,
+  záporné hodnoty s typografickým minus (`−`, U+2212) v užším řezu, aby
+  mezi znaménkem a číslem nezela mezera. Gradientní text se v systému
+  nepoužívá nikde.
 - **Headline** (800, `1.5rem`): hodnota v dlaždici — velká čísla v kartách.
 - **Title** (700, `1.15rem`): nadpis karty, střední číslo.
 - **Body** (400–600, `0.82rem`): běžný text vět, verdikt, popisy.
@@ -242,6 +245,18 @@ tabulka.
 **Pravidlo dvou svitků.** Na desktopu roluje levá karta a pravý panel odděleně;
 nic nesmí předpokládat jeden společný svitek okna. Skok na sekci proto hledá
 kontejner, ve kterém cíl doopravdy roluje.
+
+**Pravidlo hlavy nahoře.** Sekce Teď začíná hlavou (místo, teplota, popis
+slovem, 24h rozsah), pod ní karta srážek, pod ní shrnutí slovy. Karta srážek
+mluví **jen o srážkách** — popis počasí (mlha, mráz, horko) patří do hlavy;
+výjimkou jsou jevy, které hlava neukáže (bouřkový potenciál, silný vítr,
+výstraha na bouřky). Za sucha karta srážek nemá ikonu počasí.
+
+**Pravidlo ovládání pod ohybem.** Na mobilu je nad obsahem jen dok radaru
+a jedna dráha vrstev. Výběr veličiny u stanic a legenda radaru se odkrývají
+tlačítkem Vrstvy (`body.layers-open`). Výstraha stojí v toku nad hlavou,
+ne jako plovoucí pilulka — fixní prvek přes rolující obsah zakrývá věci,
+se kterými nesouvisí.
 
 **Pravidlo neschovávání.** Navigace sekcí skáče, neskrývá. Filtrující verze
 kdysi po klepnutí palcem odstranila většinu obsahu a nikde nebylo vidět, že se
@@ -348,6 +363,16 @@ odchylka od jednotné skleněné hladiny a má důvod.
   názvech, a to napříč všemi sítěmi (ČHMÚ, WU, METAR)
 - **Akce:** tlačítko přes celou šířku v suché zeleni, výška ≥ 32 px
 
+### Mapový podklad
+Výchozí je **Esri Canvas** („Klidná"): šedý podklad bez barev, takže radarová
+škála je na mapě jediná barevná věc. Popisky obcí jsou samostatná vrstva
+v panu nad radarem (z-index 450) — u počasí je podstatné, nad kterým městem
+déšť je. CARTO (dřív Voyager) od 12/2026 bez klíče vrací dlaždici „API KEY
+REQUIRED" s HTTP 200; chyba se tak nedá poznat z konzole, jen okem.
+
+Teplotní štítky ČHMÚ a světových stanic prořezává po každém překreslení
+`declutter.js`: priorita ČHMÚ > svět, nic nesmí překrýt špendlík místa.
+
 ### Legenda radaru
 Vodorovný pruh (160×7 px, poloměr 4 px) s popiskem „slabé / intenzivní".
 **Gradient není zapsaný v CSS** — skládá se za běhu ze zarážek v manifestu,
@@ -395,11 +420,16 @@ Barevná škála grafu a barva verdiktu jsou **dvě různé věci**: sloupec Kp 
 Barvit verdikt podle síly bouře by z něj udělalo varování.
 
 ### Karta verifikace
-Sloupce shody predikce se skutečností po dnech, výška = procento shody.
-Barva je **práh, ne škála**: ≥ 90 % suchá zeleň, ≥ 75 % oranžová, níž výstražná
-červeň. Karta je doslovné provedení zásady o přiznané nejistotě — když se
-nástroj netrefil, je to vidět stejně jasně jako když ano. Podnadpis se sází
-malými písmeny a normálním řezem, aby s hlavičkou nesoupeřil.
+Žije v sekci Data, ne v Teď. Hlavní číslo je **úspěšnost na srážkách (CSI)**
+per lead-time, ne „shoda prší/neprší" — ta je za sucha 100 % zadarmo a po
+týdnu bez kapky tvrdila úspěch, který nic neznamenal (12/2026). Pod 25
+deštivými vzorky v okně appka číslo neukáže a řekne slovy, že zatím není co
+měřit.
+
+Sloupce po dnech: výška = CSI toho dne. Barva je **práh, ne škála**: ≥ 60 %
+suchá zeleň, ≥ 35 % oranžová, níž výstražná červeň. Den, kdy u měřicího bodu
+nepršelo, má nízký šedý pruh s popiskem „sucho" — není to úspěch ani selhání.
+Podnadpis se sází malými písmeny a normálním řezem, aby s hlavičkou nesoupeřil.
 
 ### Signature Component: Meteogram v rozbaleném dni
 Řádek týdne se klepnutím **odvine** — výška najíždí přes
@@ -520,7 +550,13 @@ estetika — a barva popisku na stupni se volí podle toho, co je na něm
 - **Don't** umísťuj `position: fixed` prvek dovnitř panelu s `backdrop-filter`
   — přilepí se k panelu, ne k oknu.
 - **Don't** používej emoji jako ikonu; ikonografie je tahové SVG.
-- **Don't** zobrazuj tutéž hodnotu ve dvou granularitách nad sebou.
+- **Don't** zobrazuj tutéž hodnotu ve dvou granularitách nad sebou — ani
+  tutéž informaci dvakrát jinými slovy (výstraha v pruhu i pod teplotou,
+  „Mlha" v kartě srážek i v hlavě).
+- **Don't** používej gradientní text, jiskřičku jako značku „AI" ani velkou
+  ikonu počasí v hlavě; popis slovem je přesnější a u mlhy ikona lhala.
+- **Don't** ukazuj metriku, která je za daných podmínek zadarmo (shoda
+  „neprší" za sucha), jako úspěch.
 - **Don't** nes stav přepínače jen barvou — `.active` musí mít odraz
   v `aria-pressed` nebo `aria-checked`.
 - **Don't** měř kontrast tokenu proti sklu, když text leží na tintu vlastní
