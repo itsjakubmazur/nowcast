@@ -1,6 +1,9 @@
 """
 Weather Underground PWS — aktuální data ze soukromých stanic.
-Stahuje pozorování pro vlastní stanice (IBRNO445, IVENDR18) a okolní stanice.
+Stahuje pozorování jen pro vlastní stanice (IBRNO445, IVENDR18).
+
+Okolní WU stanice se nestahují: stály ~12 volání na běh a sdílený klíč
+(1 500/den) se kvůli nim vyčerpával. Okolní síť pokrývá METAR + ČHMÚ.
 Každý běh akumuluje historii do wu_history.json (načte z Pages, přidá, uloží).
 Výstup: data/wu_stations.json, data/wu_history.json
 """
@@ -50,62 +53,6 @@ def fetch_obs(station_ids: list[str]) -> list[dict]:
         except Exception as e:
             print(f"  WU fetch chyba ({sid}): {e}", file=sys.stderr)
     return results
-
-
-def _ids_from_v2(lat, lon, limit):
-    """Starší /v2/pws/nearby — na běžném (free) klíči vrací 401."""
-    url = (f"{BASE_URL}/v2/pws/nearby?geocode={lat:.4f},{lon:.4f}&limit={limit}"
-           f"&format=json&units=m&apiKey={API_KEY}")
-    r = requests.get(url, timeout=TIMEOUT)
-    r.raise_for_status()
-    return r.json().get("location", {}).get("stationIdentifier", []) or []
-
-
-def _ids_from_v3(lat, lon, limit):
-    """Novější Location Services — jiný produkt, jiná oprávnění; často projde
-    i tam, kde v2/pws/nearby vrací 401."""
-    url = (f"{BASE_URL}/v3/location/near?geocode={lat:.4f},{lon:.4f}"
-           f"&product=pws&format=json&apiKey={API_KEY}")
-    r = requests.get(url, timeout=TIMEOUT)
-    r.raise_for_status()
-    loc = r.json().get("location", {}) or {}
-    ids = loc.get("stationId") or loc.get("stationIdentifier") or []
-    return list(ids)[:limit]
-
-
-def fetch_nearby(lat: float, lon: float, limit: int = 20) -> list[dict]:
-    """Stáhne okolní stanice a jejich aktuální pozorování.
-
-    POZOR na interpretaci chyby: 401 z /v2/pws/nearby NEznamená neplatný klíč —
-    čtení pozorování (/v2/pws/observations) běžným klíčem funguje, jen
-    vyhledávání okolních stanic je jinak licencované. Proto fallback na v3 a
-    hláška, která nesvádí k závěru "klíč je rozbitý".
-    """
-    if not API_KEY:
-        return []
-
-    nearby, errs = [], []
-    for name, fn in (("v2/pws/nearby", _ids_from_v2), ("v3/location/near", _ids_from_v3)):
-        try:
-            nearby = fn(lat, lon, limit)
-            if nearby:
-                print(f"  Okolní stanice přes {name}: {len(nearby)}", file=sys.stderr)
-                break
-        except Exception as e:
-            errs.append(f"{name}: {e}")
-    if not nearby:
-        for e in errs:
-            print(f"  WU hledání okolních stanic — {e}", file=sys.stderr)
-        print("  (vlastní stanice se stahují dál; okolní WU síť tímhle klíčem "
-              "nejde procházet — nahrazuje ji METAR + ČHMÚ)", file=sys.stderr)
-        return []
-
-    # Krok 2: aktuální data pro okolní stanice (po 10)
-    obs = []
-    for i in range(0, len(nearby), 10):
-        batch = nearby[i:i + 10]
-        obs.extend(fetch_obs(batch))
-    return obs
 
 
 def parse_obs(o: dict, own: bool = False) -> dict | None:
@@ -235,33 +182,13 @@ def main():
     print(f"  Stahuji vlastní stanice: {', '.join(OWN_STATIONS)}")
     own_obs = fetch_obs(OWN_STATIONS)
     stations = []
-    own_lat, own_lon = None, None
 
     for o in own_obs:
         parsed = parse_obs(o, own=True)
         if parsed:
             stations.append(parsed)
-            if own_lat is None:
-                own_lat = parsed["lat"]
-                own_lon = parsed["lon"]
             print(f"  ✓ {parsed['id']:12s}  {parsed['temp']}°C  "
                   f"hum {parsed['humidity']}%  vítr {parsed['wind_kmh']} km/h")
-
-    # Okolní stanice (okolo první vlastní)
-    if own_lat is not None:
-        print(f"  Hledám okolní stanice okolo {own_lat:.3f}, {own_lon:.3f}")
-        nearby_obs = fetch_nearby(own_lat, own_lon, limit=25)
-        # Vyřaď vlastní stanice z výsledků
-        own_ids = set(OWN_STATIONS)
-        count = 0
-        for o in nearby_obs:
-            if o.get("stationID") in own_ids:
-                continue
-            parsed = parse_obs(o, own=False)
-            if parsed:
-                stations.append(parsed)
-                count += 1
-        print(f"  Okolní stanice: {count}")
 
     now_utc   = datetime.now(timezone.utc)
     cutoff_dt = (now_utc - timedelta(hours=HISTORY_HOURS)).isoformat(timespec="minutes")
