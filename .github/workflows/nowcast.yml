@@ -206,11 +206,12 @@ jobs:
           NOWCAST_LAT: '50.08'
           NOWCAST_LON: '14.42'
 
-      - name: Run wu (WU PWS stanice)
+      - name: Run wu (vlastní PWS stanice ze Supabase, bez WU API)
         if: steps.mode.outputs.mode == 'full'
-        run: python pipeline/wu.py || echo "wu.py selhalo (WU_API_KEY?), pokračuji"
+        run: python pipeline/wu.py || echo "wu.py selhalo, pokračuji"
         env:
-          WU_API_KEY: ${{ secrets.WU_API_KEY }}
+          METEO_SUPABASE_URL: ${{ vars.METEO_SUPABASE_URL }}
+          METEO_SUPABASE_ANON_KEY: ${{ vars.METEO_SUPABASE_ANON_KEY }}
 
       - name: Run chmi (ČHMÚ stanice + akumulace historie)
         if: steps.mode.outputs.mode == 'full'
